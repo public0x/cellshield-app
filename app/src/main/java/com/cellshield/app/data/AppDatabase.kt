@@ -1,4 +1,4 @@
-// In app/src/main/java/com/cellshield/app/data/AppDatabase.kt
+// In app/src/main/java/com/cellshield.app/data/AppDatabase.kt
 package com.cellshield.app.data
 
 import android.content.Context
@@ -21,7 +21,6 @@ data class DetectionEvent(
     val details: String,
     val timestamp: Long = System.currentTimeMillis(),
     val severity: String,
-
     // --- NEW FIELDS ---
     val towerId: String? = null,
     val signalStrength: Int? = null, // e.g., in dBm
@@ -30,7 +29,6 @@ data class DetectionEvent(
 
 // --- DATA CLASS FOR TRENDS ---
 data class DailyTrend(val day: String, val count: Int)
-
 
 // --- DAO (Data Access Object) ---
 // This interface defines how you interact with the database.
@@ -44,7 +42,6 @@ interface HistoryDao {
 
     @Query("SELECT * FROM detection_history WHERE timestamp BETWEEN :startDate AND :endDate ORDER BY timestamp DESC")
     suspend fun getEventsForExport(startDate: Long, endDate: Long): List<DetectionEvent>
-
 
     // --- NEW QUERIES ---
     @Query("""
@@ -63,16 +60,20 @@ interface HistoryDao {
 
 // --- DATABASE ---
 // This is the main database class for the application.
-@Database(entities = [DetectionEvent::class], version = 2, exportSchema = false) // 👈 Version bump
+@Database(entities = [DetectionEvent::class], version = 2, exportSchema = false) //  👈  Version bump
 abstract class AppDatabase : RoomDatabase() {
+
     abstract fun historyDao(): HistoryDao
+
     companion object {
         @Volatile
         private var Instance: AppDatabase? = null
+
         fun getDatabase(context: Context): AppDatabase {
             return Instance ?: synchronized(this) {
                 Room.databaseBuilder(context, AppDatabase::class.java, "cellshield_database")
-                    .fallbackToDestructiveMigration() // 👈 Added for testing. Wipes old data.
+                    // .fallbackToDestructiveMigration() // <-- REMOVED. Wipes old data.
+                    // For production, you MUST implement a real Migration strategy.
                     .build()
                     .also { Instance = it }
             }

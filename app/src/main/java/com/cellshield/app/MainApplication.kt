@@ -5,13 +5,13 @@ import com.cellshield.app.data.AppDatabase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
-import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
-import dagger.hilt.android.HiltAndroidApp // 👈 ADD THIS IMPORT
 
-@HiltAndroidApp // 👈 ADD THIS ANNOTATION
 class MainApplication : Application() {
 
-    val database: AppDatabase by lazy { AppDatabase.getDatabase(this) }
+    // A lazy-initialized database instance, as expected by your DashboardViewModel
+    val database: AppDatabase by lazy {
+        AppDatabase.getDatabase(this)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -19,24 +19,14 @@ class MainApplication : Application() {
         // Initialize Firebase
         FirebaseApp.initializeApp(this)
 
-        // Initialize App Check
-        val firebaseAppCheck = FirebaseAppCheck.getInstance()
+        // Initialize App Check Debug Provider
+        // This is CRITICAL for debugging
+        val appCheck = FirebaseAppCheck.getInstance()
+        appCheck.installAppCheckProviderFactory(
+            DebugAppCheckProviderFactory.getInstance()
+        )
 
-        // This will now work because BuildConfig will be found
-        if (BuildConfig.DEBUG) {
-            // Use the Debug Provider for debug builds
-            firebaseAppCheck.installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
-        } else {
-            // Use Play Integrity for release builds
-            firebaseAppCheck.installAppCheckProviderFactory(
-                PlayIntegrityAppCheckProviderFactory.getInstance()
-            )
-        }
-
-        // Create the notification channels when the app starts
-        val notificationHelper = NotificationHelper(this)
-        notificationHelper.createNotificationChannel()
+        // Create the notification channel
+        NotificationHelper(this).createNotificationChannel()
     }
 }

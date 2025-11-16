@@ -14,14 +14,6 @@
       },
       "oauth_client": [
         {
-          "client_id": "746810109778-89actkcmbdp9l1qc8lh56udatmd40kdo.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.cellshield.app",
-            "certificate_hash": "cfc70e0035724b95001ddca632d3fe39b179daf6"
-          }
-        },
-        {
           "client_id": "746810109778-8svibc7jqhpk2jm8atvoqkl4cmk1fstr.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
