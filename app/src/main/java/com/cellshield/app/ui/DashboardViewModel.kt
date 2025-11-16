@@ -133,7 +133,8 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     }
 
     private fun addSampleHistoryItem() {
-        viewModelScope.launch {
+        //  👇  ADD (Dispatchers.IO) here
+        viewModelScope.launch(Dispatchers.IO) {
             // Add new fields to the sample data
             historyDao.insertEvent(
                 DetectionEvent(

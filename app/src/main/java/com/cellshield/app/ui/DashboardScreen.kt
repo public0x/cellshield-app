@@ -86,7 +86,6 @@ fun DashboardScreen(
     val userTelco = userProfile?.telco ?: "N/A"
     val userPhotoUrl = userProfile?.photoUrl ?: AuthManager.getCurrentUserPhoto()
     var scanning by remember { mutableStateOf(false) }
-
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     val history by viewModel.historyEvents.collectAsStateWithLifecycle()
     val reviews by viewModel.reviews.collectAsStateWithLifecycle()
@@ -297,13 +296,11 @@ fun HomeScreen(
                     Text("FBTS Detection Trends", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
                     Text("Number of FBTS", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
                     Spacer(Modifier.height(8.dp))
-
                     val trendData = remember(trends) {
                         if (trends.isEmpty()) return@remember emptyList()
                         val maxCount = trends.maxOfOrNull { it.count }?.toFloat() ?: 1f
                         trends.reversed().map { (it.count / maxCount).coerceAtLeast(0.1f) }
                     }
-
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -488,13 +485,11 @@ fun AlertListItem(icon: ImageVector, iconColor: Color, title: String, location: 
 @Composable
 fun MapScreen(alerts: List<Alert>) {
     var mapLoaded by remember { mutableStateOf(false) }
-
     LaunchedEffect(Unit) {
         // Small delay to ensure smooth transition
         delay(100)
         mapLoaded = true
     }
-
     Box(modifier = Modifier.fillMaxSize()) {
         if (mapLoaded) {
             ActualMapContent(alerts = alerts)
@@ -524,7 +519,6 @@ private fun ActualMapContent(alerts: List<Alert>) {
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(kualaLumpur, 10f)
     }
-
     val alertMarkers = remember(alerts) {
         alerts.mapNotNull { alert ->
             val parts = alert.location?.split(",")
@@ -565,7 +559,6 @@ private fun ActualMapContent(alerts: List<Alert>) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(history: List<DetectionEvent>) {
-
     var showDatePicker by remember { mutableStateOf(false) }
     val dateRangePickerState = rememberDateRangePickerState()
     val context = LocalContext.current
@@ -640,7 +633,6 @@ fun HistoryScreen(history: List<DetectionEvent>) {
                         showDatePicker = false
                         val startDate = dateRangePickerState.selectedStartDateMillis
                         val endDate = dateRangePickerState.selectedEndDateMillis
-
                         if (startDate != null && endDate != null) {
                             scope.launch {
                                 val file = viewModel.exportHistoryToTxt(startDate, endDate)
@@ -675,7 +667,6 @@ fun HistoryListItem(event: DetectionEvent) {
     val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
     val formattedDate = remember(event.timestamp) { dateFormatter.format(Date(event.timestamp)) }
     var isExpanded by remember { mutableStateOf(false) }
-
     val (severityColor, severityBgColor) = when (event.severity) {
         "High" -> ErrorRed to ErrorRed.copy(alpha = 0.1f)
         "Medium" -> Color(0xFFFFA500) to Color(0xFFFFA500).copy(alpha = 0.1f)
@@ -717,7 +708,6 @@ fun HistoryListItem(event: DetectionEvent) {
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
-
             AnimatedVisibility(visible = isExpanded) {
                 Column {
                     Divider(color = LightBlue.copy(alpha = 0.2f), modifier = Modifier.padding(vertical = 12.dp))
@@ -796,7 +786,6 @@ private fun shareFile(context: Context, file: File) {
             "${BuildConfig.APPLICATION_ID}.provider",
             file
         )
-
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -804,7 +793,6 @@ private fun shareFile(context: Context, file: File) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Share History File"))
-
     } catch (e: Exception) {
         e.printStackTrace()
         Toast.makeText(context, "Error: Could not share file.", Toast.LENGTH_SHORT).show()
