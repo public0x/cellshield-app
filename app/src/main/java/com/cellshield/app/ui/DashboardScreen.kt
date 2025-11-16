@@ -1,0 +1,831 @@
+package com.cellshield.app.ui
+
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import coil.compose.AsyncImage
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.rememberLottieComposition
+import com.cellshield.app.BuildConfig
+import com.cellshield.app.R
+import com.cellshield.app.Screen
+import com.cellshield.app.auth.AuthManager
+import com.cellshield.app.data.Alert
+import com.cellshield.app.data.DailyTrend
+import com.cellshield.app.data.DetectionEvent
+import com.cellshield.app.data.Review
+import com.cellshield.app.data.ReviewRepository
+import com.cellshield.app.ui.theme.Cyan
+import com.cellshield.app.ui.theme.ErrorRed
+import com.cellshield.app.ui.theme.LightBlue
+import com.cellshield.app.ui.theme.SurfaceBlue
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
+import com.google.android.gms.maps.model.CameraPosition
+import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.compose.GoogleMap
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.MarkerState
+import com.google.maps.android.compose.rememberCameraPositionState
+import kotlinx.coroutines.delay
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DashboardScreen(
+    navController: NavController,
+    viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
+) {
+    var selectedItem by remember { mutableStateOf(0) }
+    val navItems = listOf("Home", "Alerts", "Map", "History", "Settings")
+    val icons = listOf(
+        Icons.Filled.Home,
+        Icons.Filled.Notifications,
+        Icons.Filled.Map,
+        Icons.Filled.History,
+        Icons.Filled.Settings
+    )
+
+    val userProfile by AuthManager.userProfileState.collectAsStateWithLifecycle()
+    val userPhone = userProfile?.phone ?: "N/A"
+    val userTelco = userProfile?.telco ?: "N/A"
+    val userPhotoUrl = userProfile?.photoUrl ?: AuthManager.getCurrentUserPhoto()
+    var scanning by remember { mutableStateOf(false) }
+
+    val alerts by viewModel.alerts.collectAsStateWithLifecycle()
+    val history by viewModel.historyEvents.collectAsStateWithLifecycle()
+    val reviews by viewModel.reviews.collectAsStateWithLifecycle()
+    val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
+    val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
+
+    Scaffold(
+        modifier = Modifier.navigationBarsPadding(),
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = { Text(navItems[selectedItem], color = Color.White) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = SurfaceBlue) {
+                navItems.forEachIndexed { index, item ->
+                    NavigationBarItem(
+                        icon = {
+                            Icon(
+                                icons[index],
+                                contentDescription = item,
+                                tint = if (selectedItem == index) Cyan else LightBlue
+                            )
+                        },
+                        label = { Text(item, color = if (selectedItem == index) Cyan else LightBlue) },
+                        selected = selectedItem == index,
+                        onClick = { selectedItem = index }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        // Use Crossfade for better performance - only one screen is composed at a time
+        Crossfade(
+            targetState = selectedItem,
+            modifier = Modifier.padding(innerPadding).fillMaxSize()
+        ) { screenIndex ->
+            when (screenIndex) {
+                0 -> HomeScreen(
+                    userPhone = userPhone,
+                    userTelco = userTelco,
+                    userPhotoUrl = userPhotoUrl,
+                    scanning = scanning,
+                    onScanToggled = { scanning = it },
+                    trends = trends,
+                    latestEvent = latestEvent,
+                    reviews = reviews,
+                    onAddReview = { text, rating, done ->
+                        val uid = AuthManager.getCurrentUserId()
+                        val name = AuthManager.getCurrentUserName() ?: userProfile?.name ?: "Anonymous"
+                        if (uid == null) {
+                            done(false, "Not logged in"); return@HomeScreen
+                        }
+                        val review = Review(userId = uid, name = name, text = text, rating = rating)
+                        ReviewRepository.addReview(review) { success, error -> done(success, error) }
+                    }
+                )
+                1 -> AlertsScreen(alerts = alerts)
+                2 -> MapScreen(alerts = alerts)
+                3 -> HistoryScreen(history = history)
+                4 -> SettingsScreen(navController)
+            }
+        }
+    }
+}
+
+/* ----------------------- HomeScreen ----------------------- */
+@Composable
+fun HomeScreen(
+    userPhone: String,
+    userTelco: String,
+    userPhotoUrl: String?,
+    scanning: Boolean,
+    onScanToggled: (Boolean) -> Unit,
+    trends: List<DailyTrend>,
+    latestEvent: DetectionEvent?,
+    reviews: List<Review>,
+    onAddReview: (text: String, rating: Int, (Boolean, String?) -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    var showAddReviewDialog by remember { mutableStateOf(false) }
+    var showBatteryWarningDialog by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
+        // Profile row
+        item {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SurfaceBlue)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                if (!userPhotoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = userPhotoUrl,
+                        contentDescription = "User Profile",
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(LightBlue.copy(alpha = 0.5f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Filled.Person,
+                            contentDescription = "Default Profile",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column {
+                    Text(userPhone, style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
+                    Text(userTelco, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                }
+                Spacer(Modifier.weight(1f))
+            }
+        }
+
+        // Network scanning card
+        item {
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Network Scanning", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
+                    Switch(
+                        checked = scanning,
+                        onCheckedChange = { toggledOn ->
+                            if (toggledOn) {
+                                showBatteryWarningDialog = true
+                            } else {
+                                onScanToggled(false)
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.background,
+                            checkedTrackColor = Cyan,
+                            uncheckedThumbColor = MaterialTheme.colorScheme.background,
+                            uncheckedTrackColor = LightBlue
+                        )
+                    )
+                }
+            }
+        }
+
+        // Current Threat Level
+        item {
+            val (threatLevel, threatColor) = remember(scanning, latestEvent) {
+                val Orange = Color(0xFFFFA500)
+                when {
+                    scanning -> "Scanning..." to Cyan
+                    latestEvent == null -> "Safe" to Cyan
+                    latestEvent.severity == "High" -> "High" to ErrorRed
+                    latestEvent.severity == "Medium" -> "Moderate" to Orange
+                    else -> "Safe" to Cyan
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Current Threat Level", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = threatLevel,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                color = threatColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                        )
+                    }
+                    Text("severity score", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Spacer(Modifier.height(16.dp))
+                    Divider(color = LightBlue.copy(alpha = 0.2f))
+                    Spacer(Modifier.height(16.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                        ThreatStat(label = "FBTS Detected", value = "3")
+                        ThreatStat(label = "Safety Score", value = "10")
+                    }
+                }
+            }
+        }
+
+        // FBTS Detection Trends
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("FBTS Detection Trends", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
+                    Text("Number of FBTS", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Spacer(Modifier.height(8.dp))
+
+                    val trendData = remember(trends) {
+                        if (trends.isEmpty()) return@remember emptyList()
+                        val maxCount = trends.maxOfOrNull { it.count }?.toFloat() ?: 1f
+                        trends.reversed().map { (it.count / maxCount).coerceAtLeast(0.1f) }
+                    }
+
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(120.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        if (trendData.isEmpty()) {
+                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("No trend data available", color = LightBlue.copy(alpha = 0.7f))
+                            }
+                        } else {
+                            trendData.forEach { weight ->
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(weight)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(LightBlue)
+                                )
+                            }
+                        }
+                    }
+                    Text("Time (Last 7 Days)", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                }
+            }
+        }
+
+        // User Feedback
+        item {
+            Column {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("User Feedback", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
+                    TextButton(onClick = { showAddReviewDialog = true }) { Text("Add Review >", color = Cyan) }
+                }
+                Spacer(Modifier.height(8.dp))
+                if (reviews.isEmpty()) {
+                    UserFeedbackItem(name = "John Doe", review = "Very helpful in detecting unauthorized stations!", rating = 5)
+                    Spacer(Modifier.height(8.dp))
+                    UserFeedbackItem(name = "Jane Smith", review = "The alerts are timely and accurate.", rating = 5)
+                } else {
+                    reviews.forEach { r ->
+                        UserFeedbackItem(name = r.name, review = r.text, rating = r.rating)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    // Add Review Dialog
+    if (showAddReviewDialog) {
+        var reviewText by remember { mutableStateOf("") }
+        var rating by remember { mutableStateOf(5) }
+        AlertDialog(
+            onDismissRequest = { showAddReviewDialog = false },
+            title = { Text("Add Review") },
+            text = {
+                Column {
+                    OutlinedTextField(value = reviewText, onValueChange = { reviewText = it }, label = { Text("Your review") })
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Rating:")
+                        Spacer(Modifier.width(8.dp))
+                        RatingDropdown(selected = rating, onSelect = { rating = it })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (reviewText.isBlank()) {
+                        Toast.makeText(context, "Please enter review text", Toast.LENGTH_SHORT).show(); return@TextButton
+                    }
+                    onAddReview(reviewText, rating) { success, error ->
+                        if (!success) Toast.makeText(context, error ?: "Failed to add review", Toast.LENGTH_SHORT).show()
+                    }
+                    showAddReviewDialog = false
+                }) { Text("Submit") }
+            },
+            dismissButton = { TextButton(onClick = { showAddReviewDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    // Battery Warning Dialog
+    if (showBatteryWarningDialog) {
+        AlertDialog(
+            onDismissRequest = { showBatteryWarningDialog = false },
+            title = { Text("Enable Background Scanning?") },
+            text = { Text("Active network scanning runs in the background and may consume significant battery. \n\nAre you sure you want to proceed?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBatteryWarningDialog = false
+                        onScanToggled(true)
+                        Toast.makeText(context, "Scanning enabled (UI only)", Toast.LENGTH_SHORT).show()
+                    }
+                ) { Text("Enable") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatteryWarningDialog = false }
+                ) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+/* ----------------------- AlertsScreen ----------------------- */
+@Composable
+fun AlertsScreen(alerts: List<Alert>) {
+    if (alerts.isEmpty()) {
+        Box(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.lottie_secure))
+                LottieAnimation(
+                    composition = composition,
+                    iterations = LottieConstants.IterateForever,
+                    modifier = Modifier.size(250.dp)
+                )
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    "All Clear!",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White
+                )
+                Text(
+                    "No active threats detected. We'll notify you if anything suspicious appears.",
+                    color = LightBlue.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    } else {
+        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(alerts) { alert ->
+                val (iconColor, bgColor) = when (alert.severity) {
+                    "High" -> ErrorRed to ErrorRed.copy(alpha = 0.1f)
+                    "Medium" -> Color(0xFFFFA500) to Color(0xFFFFA500).copy(alpha = 0.1f)
+                    else -> Cyan to Cyan.copy(alpha = 0.1f)
+                }
+                AlertListItem(
+                    icon = Icons.Filled.Warning,
+                    iconColor = iconColor,
+                    title = alert.title,
+                    location = alert.location ?: "",
+                    severity = alert.severity,
+                    severityColor = iconColor,
+                    severityBgColor = bgColor
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AlertListItem(icon: ImageVector, iconColor: Color, title: String, location: String, severity: String, severityColor: Color, severityBgColor: Color) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(imageVector = icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontWeight = FontWeight.Bold))
+                Text(location, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+            }
+            Text(
+                severity,
+                color = severityColor,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .background(severityBgColor, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
+    }
+}
+
+/* ----------------------- MapScreen ----------------------- */
+@Composable
+fun MapScreen(alerts: List<Alert>) {
+    var mapLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        // Small delay to ensure smooth transition
+        delay(100)
+        mapLoaded = true
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (mapLoaded) {
+            ActualMapContent(alerts = alerts)
+        } else {
+            // Show loading state while map initializes
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = SurfaceBlue
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = Cyan)
+                    Spacer(Modifier.height(16.dp))
+                    Text("Loading Map...", color = LightBlue)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActualMapContent(alerts: List<Alert>) {
+    val kualaLumpur = LatLng(3.1390, 101.6869)
+    val cameraPositionState = rememberCameraPositionState {
+        position = CameraPosition.fromLatLngZoom(kualaLumpur, 10f)
+    }
+
+    val alertMarkers = remember(alerts) {
+        alerts.mapNotNull { alert ->
+            val parts = alert.location?.split(",")
+            if (parts?.size == 2) {
+                try {
+                    val lat = parts[0].trim().toDouble()
+                    val lng = parts[1].trim().toDouble()
+                    LatLng(lat, lng) to alert
+                } catch (e: NumberFormatException) {
+                    null
+                }
+            } else {
+                null
+            }
+        }
+    }
+
+    GoogleMap(
+        modifier = Modifier.fillMaxSize(),
+        cameraPositionState = cameraPositionState
+    ) {
+        alertMarkers.forEach { (position, alert) ->
+            Marker(
+                state = MarkerState(position = position),
+                title = alert.title,
+                snippet = "Severity: ${alert.severity}",
+                icon = if (alert.severity == "High") {
+                    BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)
+                } else {
+                    BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ORANGE)
+                }
+            )
+        }
+    }
+}
+
+/* ----------------------- HistoryScreen ----------------------- */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HistoryScreen(history: List<DetectionEvent>) {
+
+    var showDatePicker by remember { mutableStateOf(false) }
+    val dateRangePickerState = rememberDateRangePickerState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                actions = {
+                    IconButton(onClick = { showDatePicker = true }) {
+                        Icon(
+                            imageVector = Icons.Filled.Share,
+                            contentDescription = "Export History",
+                            tint = LightBlue
+                        )
+                    }
+                }
+            )
+        },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        if (history.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 32.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.lottie_empty))
+                    LottieAnimation(
+                        composition = composition,
+                        iterations = LottieConstants.IterateForever,
+                        modifier = Modifier.size(250.dp)
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "No History Found",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = Color.White
+                    )
+                    Text(
+                        "All detection events will be recorded here for your review.",
+                        color = LightBlue.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(history) { event ->
+                    HistoryListItem(event = event)
+                }
+            }
+        }
+    }
+
+    if (showDatePicker) {
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDatePicker = false
+                        val startDate = dateRangePickerState.selectedStartDateMillis
+                        val endDate = dateRangePickerState.selectedEndDateMillis
+
+                        if (startDate != null && endDate != null) {
+                            scope.launch {
+                                val file = viewModel.exportHistoryToTxt(startDate, endDate)
+                                if (file != null) {
+                                    shareFile(context, file)
+                                } else {
+                                    Toast.makeText(context, "No history found for this period", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } else {
+                            Toast.makeText(context, "Please select a start and end date", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = dateRangePickerState.selectedEndDateMillis != null
+                ) {
+                    Text("Export")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DateRangePicker(state = dateRangePickerState)
+        }
+    }
+}
+
+@Composable
+fun HistoryListItem(event: DetectionEvent) {
+    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
+    val formattedDate = remember(event.timestamp) { dateFormatter.format(Date(event.timestamp)) }
+    var isExpanded by remember { mutableStateOf(false) }
+
+    val (severityColor, severityBgColor) = when (event.severity) {
+        "High" -> ErrorRed to ErrorRed.copy(alpha = 0.1f)
+        "Medium" -> Color(0xFFFFA500) to Color(0xFFFFA500).copy(alpha = 0.1f)
+        else -> Cyan to Cyan.copy(alpha = 0.1f)
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { isExpanded = !isExpanded },
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(16.dp)
+                .animateContentSize()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Filled.History,
+                    contentDescription = "History Event",
+                    tint = LightBlue,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(event.title, style = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontWeight = FontWeight.Bold))
+                    Text(event.details, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(formattedDate, style = MaterialTheme.typography.labelSmall.copy(color = LightBlue.copy(alpha = 0.7f)))
+                }
+                Text(
+                    event.severity,
+                    color = severityColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .background(severityBgColor, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Column {
+                    Divider(color = LightBlue.copy(alpha = 0.2f), modifier = Modifier.padding(vertical = 12.dp))
+                    HistoryDetailRow(label = "Tower ID", value = event.towerId)
+                    HistoryDetailRow(label = "Signal Strength", value = event.signalStrength?.let { "$it dBm" })
+                    HistoryDetailRow(label = "Location", value = event.location)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryDetailRow(label: String, value: String?) {
+    if (!value.isNullOrBlank()) {
+        Row(modifier = Modifier.padding(top = 4.dp)) {
+            Text(
+                text = "$label: ",
+                style = MaterialTheme.typography.bodySmall.copy(color = LightBlue, fontWeight = FontWeight.Bold)
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodySmall.copy(color = Color.White)
+            )
+        }
+    }
+}
+
+@Composable
+fun ThreatStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineSmall.copy(color = Color.White, fontWeight = FontWeight.Bold))
+        Text(label, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+    }
+}
+
+@Composable
+fun UserFeedbackItem(name: String, review: String, rating: Int) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.AccountCircle, contentDescription = "User", tint = LightBlue, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(name, fontWeight = FontWeight.Bold, color = Color.White)
+                    Row {
+                        repeat(5) { index ->
+                            Icon(Icons.Filled.Star, contentDescription = "Star", tint = if (index < rating) Color(0xFFFFC107) else LightBlue.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(review, style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
+        }
+    }
+}
+
+@Composable
+private fun RatingDropdown(selected: Int, onSelect: (Int) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }) { Text("$selected/5") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            (1..5).forEach { r ->
+                DropdownMenuItem(text = { Text("$r") }, onClick = { onSelect(r); expanded = false })
+            }
+        }
+    }
+}
+
+private fun shareFile(context: Context, file: File) {
+    try {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${BuildConfig.APPLICATION_ID}.provider",
+            file
+        )
+
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "CellShield History Export")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share History File"))
+
+    } catch (e: Exception) {
+        e.printStackTrace()
+        Toast.makeText(context, "Error: Could not share file.", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * A custom modifier that hides a composable by laying it out with zero size
+ * when `isVisible` is false. This keeps the composable "alive" in the composition.
+ */
+fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        if (isVisible) {
+            // If visible, layout as normal
+            layout(placeable.width, placeable.height) {
+                placeable.placeRelative(0, 0)
+            }
+        } else {
+            // If not visible, layout with 0 size and take no space
+            layout(0, 0) {}
+        }
+    }
+)
