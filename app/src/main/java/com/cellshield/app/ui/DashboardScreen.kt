@@ -64,6 +64,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.cellshield.app.util.rememberBTSPermissionsState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,6 +98,25 @@ fun DashboardScreen(
     val reviews by viewModel.reviews.collectAsStateWithLifecycle()
     val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
     val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
+
+    // ✅ ADD PERMISSIONS HANDLING
+    val context = LocalContext.current
+    var showPermissionsDialog by remember { mutableStateOf(false) }
+    val permissionsState = rememberBTSPermissionsState { granted: Boolean -> // ✅ Explicit type
+        if (granted) {
+            Toast.makeText(context, "Permissions granted. You can now start scanning.", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Permissions denied. Scanning requires location and phone state permissions.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    // Check permissions before scanning
+    LaunchedEffect(scanning) {
+        if (scanning && !permissionsState.hasPermissions) {
+            scanning = false
+            showPermissionsDialog = true
+        }
+    }
 
     Scaffold(
         modifier = Modifier.navigationBarsPadding(),
@@ -120,7 +146,6 @@ fun DashboardScreen(
             }
         }
     ) { innerPadding ->
-        // Use Crossfade for better performance - only one screen is composed at a time
         Crossfade(
             targetState = selectedItem,
             modifier = Modifier.padding(innerPadding).fillMaxSize()
@@ -143,7 +168,8 @@ fun DashboardScreen(
                         }
                         val review = Review(userId = uid, name = name, text = text, rating = rating)
                         ReviewRepository.addReview(review) { success, error -> done(success, error) }
-                    }
+                    },
+                    viewModel = viewModel // ✅ Pass viewModel
                 )
                 1 -> AlertsScreen(alerts = alerts)
                 2 -> MapScreen(alerts = alerts)
@@ -152,9 +178,38 @@ fun DashboardScreen(
             }
         }
     }
+
+    // ✅ Add permissions dialog
+    if (showPermissionsDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionsDialog = false },
+            title = { Text("Permissions Required") },
+            text = {
+                Text("BTS detection requires:\n\n• Location access\n• Phone state access\n• Notification permission (optional)\n\nThese permissions are needed to scan cellular networks and detect suspicious towers.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPermissionsDialog = false
+                    permissionsState.requestPermissions()
+                }) {
+                    Text("Grant Permissions")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionsDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
+
 /* ----------------------- HomeScreen ----------------------- */
+// Add this updated HomeScreen to replace the existing one in DashboardScreen.kt
+
+// Add this updated HomeScreen to replace the existing one in DashboardScreen.kt
+
 @Composable
 fun HomeScreen(
     userPhone: String,
@@ -165,11 +220,28 @@ fun HomeScreen(
     trends: List<DailyTrend>,
     latestEvent: DetectionEvent?,
     reviews: List<Review>,
-    onAddReview: (text: String, rating: Int, (Boolean, String?) -> Unit) -> Unit
+    onAddReview: (text: String, rating: Int, (Boolean, String?) -> Unit) -> Unit,
+    viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
 ) {
     val context = LocalContext.current
     var showAddReviewDialog by remember { mutableStateOf(false) }
     var showBatteryWarningDialog by remember { mutableStateOf(false) }
+
+    // 🔥 Observe detection state
+    val detectionResult by viewModel.currentDetectionResult.collectAsStateWithLifecycle()
+    val detectionStatus by viewModel.detectionStatus.collectAsStateWithLifecycle()
+
+    // 🔥 Capture in local variable to fix smart cast issues
+    val currentResult = detectionResult
+
+    // 🔥 Start/Stop scanning based on toggle
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            viewModel.startScanning()
+        } else {
+            viewModel.stopScanning()
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -253,19 +325,32 @@ fun HomeScreen(
             }
         }
 
-        // Current Threat Level
+        // 🔥 Current Threat Level (REAL DATA from your detection)
         item {
-            val (threatLevel, threatColor) = remember(scanning, latestEvent) {
+            val (threatLevel, threatColor, threatDescription) = remember(scanning, currentResult) {
                 val Orange = Color(0xFFFFA500)
                 when {
-                    scanning -> "Scanning..." to Cyan
-                    latestEvent == null -> "Safe" to Cyan
-                    latestEvent.severity == "High" -> "High" to ErrorRed
-                    latestEvent.severity == "Medium" -> "Moderate" to Orange
-                    else -> "Safe" to Cyan
+                    scanning && currentResult == null -> Triple("Scanning...", Cyan, "Analyzing network...")
+                    currentResult?.errorMessage != null -> Triple("Error", ErrorRed, currentResult.errorMessage ?: "Unknown error")
+                    currentResult?.isThreats == true && currentResult.confidence == "HIGH" -> {
+                        Triple("HIGH RISK", ErrorRed, "Fake BTS detected with high confidence")
+                    }
+                    currentResult?.isThreats == true && currentResult.confidence == "MEDIUM" -> {
+                        Triple("MODERATE", Orange, "Suspicious activity detected")
+                    }
+                    currentResult?.isThreats == true -> {
+                        Triple("LOW RISK", Orange, "Potential threat detected")
+                    }
+                    currentResult != null -> Triple("SAFE", Cyan, "No threats detected")
+                    else -> Triple("IDLE", LightBlue, "Enable scanning to monitor network")
                 }
             }
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
+            ) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Current Threat Level", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -276,14 +361,90 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         )
+                        if (scanning && currentResult == null) {
+                            Spacer(Modifier.width(8.dp))
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                color = Cyan,
+                                strokeWidth = 2.dp
+                            )
+                        }
                     }
-                    Text("severity score", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(threatDescription, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+
                     Spacer(Modifier.height(16.dp))
                     Divider(color = LightBlue.copy(alpha = 0.2f))
                     Spacer(Modifier.height(16.dp))
+
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                        ThreatStat(label = "FBTS Detected", value = "3")
-                        ThreatStat(label = "Safety Score", value = "10")
+                        ThreatStat(
+                            label = "Risk Level",
+                            value = currentResult?.riskLevel?.toString() ?: "-"
+                        )
+                        ThreatStat(
+                            label = "Confidence",
+                            value = currentResult?.confidence ?: "-"
+                        )
+                        ThreatStat(
+                            label = "Cells",
+                            value = currentResult?.cellCount?.toString() ?: "-"
+                        )
+                    }
+                }
+            }
+        }
+
+        // 🔥 Detection Details (when threats detected)
+        if (currentResult?.isThreats == true) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = ErrorRed.copy(alpha = 0.1f))
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Filled.Warning,
+                                contentDescription = "Warning",
+                                tint = ErrorRed,
+                                modifier = Modifier.size(24.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Threat Details",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    color = ErrorRed,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        currentResult.detectionReasons.forEach { reason ->
+                            Row(modifier = Modifier.padding(vertical = 4.dp)) {
+                                Text("• ", color = ErrorRed)
+                                Text(reason, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+
+                        if (currentResult.isDowngrade) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "⚠️ Network Downgrade Detected - 2G Connection",
+                                color = ErrorRed,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Operators: SIM: ${currentResult.simOperator} | Network: ${currentResult.networkOperator}",
+                            color = LightBlue,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }
@@ -291,7 +452,11 @@ fun HomeScreen(
 
         // FBTS Detection Trends
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
+            ) {
                 Column(Modifier.padding(16.dp)) {
                     Text("FBTS Detection Trends", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
                     Text("Number of FBTS", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
@@ -324,7 +489,12 @@ fun HomeScreen(
                             }
                         }
                     }
-                    Text("Time (Last 7 Days)", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(
+                        "Time (Last 7 Days)",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
+                    )
                 }
             }
         }
@@ -332,9 +502,15 @@ fun HomeScreen(
         // User Feedback
         item {
             Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("User Feedback", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
-                    TextButton(onClick = { showAddReviewDialog = true }) { Text("Add Review >", color = Cyan) }
+                    TextButton(onClick = { showAddReviewDialog = true }) {
+                        Text("Add Review >", color = Cyan)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 if (reviews.isEmpty()) {
@@ -360,7 +536,11 @@ fun HomeScreen(
             title = { Text("Add Review") },
             text = {
                 Column {
-                    OutlinedTextField(value = reviewText, onValueChange = { reviewText = it }, label = { Text("Your review") })
+                    OutlinedTextField(
+                        value = reviewText,
+                        onValueChange = { reviewText = it },
+                        label = { Text("Your review") }
+                    )
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Rating:")
@@ -372,7 +552,8 @@ fun HomeScreen(
             confirmButton = {
                 TextButton(onClick = {
                     if (reviewText.isBlank()) {
-                        Toast.makeText(context, "Please enter review text", Toast.LENGTH_SHORT).show(); return@TextButton
+                        Toast.makeText(context, "Please enter review text", Toast.LENGTH_SHORT).show()
+                        return@TextButton
                     }
                     onAddReview(reviewText, rating) { success, error ->
                         if (!success) Toast.makeText(context, error ?: "Failed to add review", Toast.LENGTH_SHORT).show()
@@ -380,7 +561,9 @@ fun HomeScreen(
                     showAddReviewDialog = false
                 }) { Text("Submit") }
             },
-            dismissButton = { TextButton(onClick = { showAddReviewDialog = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { showAddReviewDialog = false }) { Text("Cancel") }
+            }
         )
     }
 
@@ -389,20 +572,20 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showBatteryWarningDialog = false },
             title = { Text("Enable Background Scanning?") },
-            text = { Text("Active network scanning runs in the background and may consume significant battery. \n\nAre you sure you want to proceed?") },
+            text = {
+                Text("Active network scanning runs in the background and may consume significant battery. \n\nAre you sure you want to proceed?")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showBatteryWarningDialog = false
                         onScanToggled(true)
-                        Toast.makeText(context, "Scanning enabled (UI only)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Scanning enabled", Toast.LENGTH_SHORT).show()
                     }
                 ) { Text("Enable") }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showBatteryWarningDialog = false }
-                ) { Text("Cancel") }
+                TextButton(onClick = { showBatteryWarningDialog = false }) { Text("Cancel") }
             }
         )
     }

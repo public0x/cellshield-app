@@ -2,11 +2,14 @@
 package com.cellshield.app.ui
 
 import android.app.Application
+import android.telephony.TelephonyManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.cellshield.app.MainApplication
+import com.cellshield.app.btsdetection.BTSDetector
+import com.cellshield.app.btsdetection.DetectionResult
 import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
@@ -20,6 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -30,34 +34,200 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
     private val historyDao = (application as MainApplication).database.historyDao()
 
-    // --- History (Room) ---
+    // ============ BTS DETECTION INTEGRATION ============
+    private val btsDetector = BTSDetector(application)
+    private val telephonyManager = application.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+
+    // Detection state flows
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning
+
+    private val _currentDetectionResult = MutableStateFlow<DetectionResult?>(null)
+    val currentDetectionResult: StateFlow<DetectionResult?> = _currentDetectionResult
+
+    private val _detectionStatus = MutableStateFlow("Idle")
+    val detectionStatus: StateFlow<String> = _detectionStatus
+
+    // ============ EXISTING FLOWS ============
     val historyEvents = historyDao.getAllEvents()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // --- NEW FLOWS ---
     val detectionTrends = historyDao.getDetectionTrends()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<DailyTrend>())
 
     val latestEvent = historyDao.getLatestEvent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    // --- Alerts (Firestore + Local) ---
+    private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
+    val alerts: StateFlow<List<Alert>> = _alerts
+
+    // --- Reviews (Firestore) ---
+    private val _reviews = MutableStateFlow<List<Review>>(emptyList())
+    val reviews: StateFlow<List<Review>> = _reviews
+
+    init {
+        listenForAlerts()
+        listenForReviews()
+        // ❌ REMOVED: addSampleHistoryItem() - No more dummy data!
+    }
+
+    // ============ BTS DETECTION FUNCTIONS ============
+
     /**
-     * Fetches history for a date range, formats it as text, and saves it to a file.
-     * This runs on the IO dispatcher for file operations.
-     * @return The File object on success, or null on failure.
+     * Start continuous BTS detection scanning
      */
+    fun startScanning() {
+        if (_isScanning.value) return // Already scanning
+
+        _isScanning.value = true
+        _detectionStatus.value = "Scanning..."
+
+        viewModelScope.launch(Dispatchers.IO) {
+            while (_isScanning.value) {
+                try {
+                    // Run detection
+                    val result = btsDetector.detectFakeBTS(telephonyManager)
+
+                    // Update state
+                    withContext(Dispatchers.Main) {
+                        _currentDetectionResult.value = result
+                        _detectionStatus.value = when {
+                            result.errorMessage != null -> "Error: ${result.errorMessage}"
+                            result.isThreats -> "⚠️ Threat Detected"
+                            else -> "✅ Secure"
+                        }
+                    }
+
+                    // Handle threats
+                    if (result.isThreats) {
+                        handleThreatDetection(result)
+                    }
+
+                    // Wait before next scan (3 seconds)
+                    delay(3000)
+
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        _detectionStatus.value = "Error: ${e.message}"
+                    }
+                    delay(3000)
+                }
+            }
+        }
+    }
+
+    /**
+     * Stop BTS detection scanning
+     */
+    fun stopScanning() {
+        _isScanning.value = false
+        _detectionStatus.value = "Idle"
+        _currentDetectionResult.value = null
+    }
+
+    /**
+     * Run a single detection scan
+     */
+    fun runSingleScan(onComplete: (DetectionResult) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val result = btsDetector.detectFakeBTS(telephonyManager)
+
+                withContext(Dispatchers.Main) {
+                    _currentDetectionResult.value = result
+                    onComplete(result)
+                }
+
+                if (result.isThreats) {
+                    handleThreatDetection(result)
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    val errorResult = DetectionResult(
+                        isThreats = false,
+                        riskLevel = 0,
+                        confidence = "ERROR",
+                        errorMessage = e.message
+                    )
+                    onComplete(errorResult)
+                }
+            }
+        }
+    }
+
+    /**
+     * Handle detected threats - save to database and create alerts
+     */
+    private suspend fun handleThreatDetection(result: DetectionResult) {
+        withContext(Dispatchers.IO) {
+            try {
+                // Determine severity based on risk level and confidence
+                val severity = when {
+                    result.riskLevel >= 8 || result.confidence == "HIGH" -> "High"
+                    result.riskLevel >= 5 || result.confidence == "MEDIUM" -> "Medium"
+                    else -> "Low"
+                }
+
+                // Create detection event for history
+                val event = DetectionEvent(
+                    title = if (result.isDowngrade) "Network Downgrade Detected" else "Suspicious Cell Tower Detected",
+                    details = result.detectionReasons.joinToString(", "),
+                    severity = severity,
+                    towerId = result.suspiciousCells.firstOrNull() ?: "Unknown",
+                    signalStrength = result.cellDetails.firstOrNull()?.signalStrength,
+                    location = null // You can add location if available
+                )
+
+                // Save to Room database
+                historyDao.insertEvent(event)
+
+                // Create alert for real-time notification
+                val alert = Alert(
+                    id = System.currentTimeMillis().toString(),
+                    title = event.title,
+                    location = "Operator: ${result.networkOperator}",
+                    severity = severity,
+                    timestamp = System.currentTimeMillis()
+                )
+
+                // Add to alerts list
+                withContext(Dispatchers.Main) {
+                    _alerts.value = listOf(alert) + _alerts.value
+                }
+
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    /**
+     * Reset detection alert count
+     */
+    fun resetDetectionAlerts() {
+        btsDetector.resetAlertCount()
+    }
+
+    /**
+     * Clear detection history
+     */
+    fun clearDetectionHistory() {
+        btsDetector.clearHistory()
+    }
+
+    // ============ EXISTING FUNCTIONS ============
+
     suspend fun exportHistoryToTxt(startDate: Long, endDate: Long): File? {
         return withContext(Dispatchers.IO) {
             try {
-                // 1. Fetch data from database
                 val events = historyDao.getEventsForExport(startDate, endDate)
                 if (events.isEmpty()) {
-                    return@withContext null // No data to export
+                    return@withContext null
                 }
 
                 val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
 
-                // 2. Format data into a string
                 val content = buildString {
                     appendLine("CellShield History Export")
                     appendLine("Period: ${dateFormatter.format(Date(startDate))} to ${dateFormatter.format(Date(endDate))}")
@@ -75,7 +245,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                     }
                 }
 
-                // 3. Save the string to a file in the cache
                 val context: Context = application
                 val fileName = "cellshield_export_${System.currentTimeMillis()}.txt"
                 val file = File(context.cacheDir, fileName)
@@ -86,24 +255,9 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
             } catch (e: Exception) {
                 e.printStackTrace()
-                return@withContext null // Return null on error
+                return@withContext null
             }
         }
-    }
-
-
-    // --- Alerts (Firestore) ---
-    private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
-    val alerts: StateFlow<List<Alert>> = _alerts
-
-    // --- Reviews (Firestore) ---
-    private val _reviews = MutableStateFlow<List<Review>>(emptyList())
-    val reviews: StateFlow<List<Review>> = _reviews
-
-    init {
-        listenForAlerts()
-        listenForReviews()
-        addSampleHistoryItem()
     }
 
     private fun listenForAlerts() {
@@ -113,41 +267,26 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                 if (error != null) { return@addSnapshotListener }
 
                 if (snapshot != null && !snapshot.isEmpty) {
+                    // Use Firestore alerts if available
                     _alerts.value = snapshot.toObjects(Alert::class.java)
                 } else {
-                    // 👇 ADDED THIS DECOY DATA BLOCK
-                    _alerts.value = listOf(
-                        Alert(id = "1", title = "High Severity Threat Detected", location = "1.234, 100.567", severity = "High", timestamp = System.currentTimeMillis()),
-                        Alert(id = "2", title = "Unusual Network Activity", location = "1.235, 100.568", severity = "Medium", timestamp = System.currentTimeMillis() - 100000),
-                        Alert(id = "3", title = "Network Scan Initiated", location = "N/A", severity = "Low", timestamp = System.currentTimeMillis() - 200000)
-                    )
+                    // ✅ Start with empty list - real alerts will be added by detection
+                    // Alerts are kept empty until real detection creates them
                 }
             }
     }
 
     private fun listenForReviews() {
-        // uses ReviewRepository to keep code organized
         ReviewRepository.listenForReviews { list ->
             _reviews.value = list
         }
     }
 
-    private fun addSampleHistoryItem() {
-        //  👇  ADD (Dispatchers.IO) here
-        viewModelScope.launch(Dispatchers.IO) {
-            // Add new fields to the sample data
-            historyDao.insertEvent(
-                DetectionEvent(
-                    title = "Safe Network Verified",
-                    details = "Connected to Tower 4G-A5B1",
-                    severity = "Low",
-                    towerId = "T-4G-A5B1",
-                    signalStrength = -85,
-                    location = "1.234, 100.567"
-                )
-            )
-        }
+    override fun onCleared() {
+        super.onCleared()
+        stopScanning() // Stop scanning when ViewModel is destroyed
     }
+
     companion object {
         val Factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
