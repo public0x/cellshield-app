@@ -169,6 +169,8 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                     else -> "Low"
                 }
 
+                val timestamp = System.currentTimeMillis()
+
                 // Create detection event for history
                 val event = DetectionEvent(
                     title = if (result.isDowngrade) "Network Downgrade Detected" else "Suspicious Cell Tower Detected",
@@ -179,17 +181,23 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                     location = null // You can add location if available
                 )
 
-                // Save to Room database
+                // Save to Room database (local)
                 historyDao.insertEvent(event)
 
                 // Create alert for real-time notification
                 val alert = Alert(
-                    id = System.currentTimeMillis().toString(),
+                    id = timestamp.toString(),
                     title = event.title,
                     location = "Operator: ${result.networkOperator}",
                     severity = severity,
-                    timestamp = System.currentTimeMillis()
+                    timestamp = timestamp
                 )
+
+                // 🔥 Save alert to Firebase Firestore
+                saveAlertToFirebase(alert)
+
+                // 🔥 Save detection event to Firebase Firestore
+                saveDetectionEventToFirebase(event, timestamp)
 
                 // Add to alerts list
                 withContext(Dispatchers.Main) {
@@ -199,6 +207,56 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+        }
+    }
+
+    /**
+     * Save alert to Firebase Firestore
+     */
+    private fun saveAlertToFirebase(alert: Alert) {
+        try {
+            com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                .collection("alerts")
+                .document(alert.id)
+                .set(alert)
+                .addOnSuccessListener {
+                    android.util.Log.d("DashboardViewModel", "Alert saved to Firebase: ${alert.id}")
+                }
+                .addOnFailureListener { e ->
+                    android.util.Log.e("DashboardViewModel", "Failed to save alert to Firebase", e)
+                }
+        } catch (e: Exception) {
+            android.util.Log.e("DashboardViewModel", "Error saving alert to Firebase", e)
+        }
+    }
+
+    /**
+     * Save detection event to Firebase Firestore
+     */
+    private fun saveDetectionEventToFirebase(event: DetectionEvent, timestamp: Long) {
+        try {
+            val eventData = hashMapOf(
+                "title" to event.title,
+                "details" to event.details,
+                "severity" to event.severity,
+                "towerId" to event.towerId,
+                "signalStrength" to event.signalStrength,
+                "location" to event.location,
+                "timestamp" to timestamp
+            )
+
+            com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                .collection("detection_events")
+                .document(timestamp.toString())
+                .set(eventData)
+                .addOnSuccessListener {
+                    android.util.Log.d("DashboardViewModel", "Detection event saved to Firebase: $timestamp")
+                }
+                .addOnFailureListener { e ->
+                    android.util.Log.e("DashboardViewModel", "Failed to save detection event to Firebase", e)
+                }
+        } catch (e: Exception) {
+            android.util.Log.e("DashboardViewModel", "Error saving detection event to Firebase", e)
         }
     }
 
