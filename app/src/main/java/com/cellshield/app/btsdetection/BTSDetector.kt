@@ -25,7 +25,7 @@ class BTSDetector(private val context: Context) {
     companion object {
         // Detection thresholds
         private const val MIN_CONSECUTIVE_ALERTS = 3
-        private const val SIGNAL_STRENGTH_THRESHOLD = -60// dBm
+        private const val SIGNAL_STRENGTH_THRESHOLD = -90// dBm
         private const val MAX_CELLS_NORMAL = 5
         private const val MIN_REGISTERED_CELLS = 1
 

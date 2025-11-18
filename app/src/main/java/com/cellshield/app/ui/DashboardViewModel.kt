@@ -29,6 +29,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.content.Intent
+import android.os.Build
 
 class DashboardViewModel(private val application: Application) : ViewModel() {
 
@@ -37,6 +39,7 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     // ============ BTS DETECTION INTEGRATION ============
     private val btsDetector = BTSDetector(application)
     private val telephonyManager = application.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+    private val notificationManager = com.cellshield.app.btsdetection.BTSNotificationManager(application)
 
     // Detection state flows
     private val _isScanning = MutableStateFlow(false)
@@ -78,42 +81,34 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
      * Start continuous BTS detection scanning
      */
     fun startScanning() {
-        if (_isScanning.value) return // Already scanning
+        android.util.Log.d("DashboardViewModel", "startScanning() called")
+
+        if (_isScanning.value) {
+            android.util.Log.d("DashboardViewModel", "Already scanning, returning")
+            return
+        }
 
         _isScanning.value = true
         _detectionStatus.value = "Scanning..."
 
-        viewModelScope.launch(Dispatchers.IO) {
-            while (_isScanning.value) {
-                try {
-                    // Run detection
-                    val result = btsDetector.detectFakeBTS(telephonyManager)
+        android.util.Log.d("DashboardViewModel", "About to start service...")
 
-                    // Update state
-                    withContext(Dispatchers.Main) {
-                        _currentDetectionResult.value = result
-                        _detectionStatus.value = when {
-                            result.errorMessage != null -> "Error: ${result.errorMessage}"
-                            result.isThreats -> "⚠️ Threat Detected"
-                            else -> "✅ Secure"
-                        }
-                    }
-
-                    // Handle threats
-                    if (result.isThreats) {
-                        handleThreatDetection(result)
-                    }
-
-                    // Wait before next scan (3 seconds)
-                    delay(3000)
-
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        _detectionStatus.value = "Error: ${e.message}"
-                    }
-                    delay(3000)
-                }
+        try {
+            val serviceIntent = Intent(application, com.cellshield.app.service.BTSDetectionService::class.java).apply {
+                action = com.cellshield.app.service.BTSDetectionService.ACTION_START
             }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                android.util.Log.d("DashboardViewModel", "Starting foreground service (Android O+)")
+                application.startForegroundService(serviceIntent)
+            } else {
+                android.util.Log.d("DashboardViewModel", "Starting regular service")
+                application.startService(serviceIntent)
+            }
+
+            android.util.Log.d("DashboardViewModel", "Service start command sent successfully")
+        } catch (e: Exception) {
+            android.util.Log.e("DashboardViewModel", "Error starting service", e)
         }
     }
 
@@ -124,6 +119,9 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
         _isScanning.value = false
         _detectionStatus.value = "Idle"
         _currentDetectionResult.value = null
+
+        // 🔥 Cancel scanning notification
+        notificationManager.cancelScanningNotification()
     }
 
     /**

@@ -102,11 +102,33 @@ fun DashboardScreen(
     // ✅ ADD PERMISSIONS HANDLING
     val context = LocalContext.current
     var showPermissionsDialog by remember { mutableStateOf(false) }
-    val permissionsState = rememberBTSPermissionsState { granted: Boolean -> // ✅ Explicit type
+    val permissionsState = rememberBTSPermissionsState { granted: Boolean ->
         if (granted) {
             Toast.makeText(context, "Permissions granted. You can now start scanning.", Toast.LENGTH_SHORT).show()
         } else {
-            Toast.makeText(context, "Permissions denied. Scanning requires location and phone state permissions.", Toast.LENGTH_LONG).show()
+            // Check specifically what was denied
+            val notificationsDenied = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            } else {
+                false
+            }
+
+            if (notificationsDenied) {
+                Toast.makeText(
+                    context,
+                    "Notifications denied - you'll only see in-app alerts",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Location/Phone permissions required for detection",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
     }
 
@@ -321,6 +343,46 @@ fun HomeScreen(
                             uncheckedTrackColor = LightBlue
                         )
                     )
+                }
+            }
+        }
+
+
+        item {
+            val serviceRunning = com.cellshield.app.service.BTSDetectionService.isRunning()
+
+            if (scanning && serviceRunning) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Cyan.copy(alpha = 0.1f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = "Service Running",
+                            tint = Cyan,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                "Background Protection Active",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    color = Cyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Text(
+                                "Detection continues even when app is closed",
+                                style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
+                            )
+                        }
+                    }
                 }
             }
         }
