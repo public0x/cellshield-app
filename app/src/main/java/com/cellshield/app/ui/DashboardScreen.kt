@@ -71,6 +71,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import com.cellshield.app.util.rememberBTSPermissionsState
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.clickable
+import com.cellshield.app.btsdetection.DetectionResult
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -248,6 +251,8 @@ fun HomeScreen(
     val context = LocalContext.current
     var showAddReviewDialog by remember { mutableStateOf(false) }
     var showBatteryWarningDialog by remember { mutableStateOf(false) }
+    var showCountermeasuresDialog by remember { mutableStateOf(false) }
+    var countermeasuresResult by remember { mutableStateOf<DetectionResult?>(null) }
 
     // 🔥 Observe detection state
     val detectionResult by viewModel.currentDetectionResult.collectAsStateWithLifecycle()
@@ -262,6 +267,15 @@ fun HomeScreen(
             viewModel.startScanning()
         } else {
             viewModel.stopScanning()
+        }
+    }
+
+    LaunchedEffect(currentResult) {
+        if (currentResult?.isThreats == true &&
+            (currentResult.riskLevel >= 5 || currentResult.confidence != "LOW")) {
+            // Auto-show countermeasures for medium/high threats
+            countermeasuresResult = currentResult
+            showCountermeasuresDialog = true
         }
     }
 
@@ -456,30 +470,52 @@ fun HomeScreen(
             }
         }
 
-        // 🔥 Detection Details (when threats detected)
+        // 🔥 NEW: Detection Details (when threats detected)
         if (currentResult?.isThreats == true) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            // Show countermeasures when card is tapped
+                            countermeasuresResult = currentResult
+                            showCountermeasuresDialog = true
+                        },
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = ErrorRed.copy(alpha = 0.1f))
                 ) {
                     Column(Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Filled.Warning,
-                                contentDescription = "Warning",
-                                tint = ErrorRed,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Threat Details",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    color = ErrorRed,
-                                    fontWeight = FontWeight.Bold
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Warning,
+                                    contentDescription = "Warning",
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(24.dp)
                                 )
-                            )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Threat Details",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        color = ErrorRed,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+
+                            // Countermeasures button
+                            TextButton(
+                                onClick = {
+                                    countermeasuresResult = currentResult
+                                    showCountermeasuresDialog = true
+                                }
+                            ) {
+                                Text("Countermeasures →", color = ErrorRed, fontWeight = FontWeight.Bold)
+                            }
                         }
 
                         Spacer(Modifier.height(12.dp))
@@ -651,6 +687,15 @@ fun HomeScreen(
             }
         )
     }
+
+    // Countermeasures Dialog
+    if (showCountermeasuresDialog && countermeasuresResult != null) {
+        CountermeasuresDialog(
+            detectionResult = countermeasuresResult!!,
+            onDismiss = { showCountermeasuresDialog = false }
+        )
+    }
+
 }
 
 /* ----------------------- AlertsScreen ----------------------- */

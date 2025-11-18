@@ -2,6 +2,9 @@
 package com.cellshield.app.ui
 
 import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.telephony.TelephonyManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -21,26 +24,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import android.content.Intent
-import android.os.Build
 
 class DashboardViewModel(private val application: Application) : ViewModel() {
 
     private val historyDao = (application as MainApplication).database.historyDao()
 
     // ============ BTS DETECTION INTEGRATION ============
-    private val btsDetector = BTSDetector(application)
-    private val telephonyManager = application.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
-    private val notificationManager = com.cellshield.app.btsdetection.BTSNotificationManager(application)
-
     // Detection state flows
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning
@@ -72,13 +65,36 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     init {
         listenForAlerts()
         listenForReviews()
-        // ❌ REMOVED: addSampleHistoryItem() - No more dummy data!
+
+        // 🔥 Listen for detection results from background service
+        listenToDetectionResults()
+    }
+
+    /**
+     * Listen to detection results broadcast from the service
+     */
+    private fun listenToDetectionResults() {
+        viewModelScope.launch {
+            com.cellshield.app.btsdetection.DetectionBroadcaster.detectionResults.collect { result ->
+                android.util.Log.d("DashboardViewModel", "Received detection result: Risk=${result.riskLevel}, Confidence=${result.confidence}")
+
+                // Update current result for UI
+                _currentDetectionResult.value = result
+
+                // Update status
+                _detectionStatus.value = when {
+                    result.errorMessage != null -> "Error: ${result.errorMessage}"
+                    result.isThreats -> "⚠️ Threat Detected"
+                    else -> "✅ Secure"
+                }
+            }
+        }
     }
 
     // ============ BTS DETECTION FUNCTIONS ============
 
     /**
-     * Start continuous BTS detection scanning
+     * Start continuous BTS detection scanning via background service
      */
     fun startScanning() {
         android.util.Log.d("DashboardViewModel", "startScanning() called")
@@ -89,11 +105,12 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
         }
 
         _isScanning.value = true
-        _detectionStatus.value = "Scanning..."
+        _detectionStatus.value = "Starting..."
 
-        android.util.Log.d("DashboardViewModel", "About to start service...")
+        android.util.Log.d("DashboardViewModel", "About to start background service...")
 
         try {
+            // 🔥 Start background service
             val serviceIntent = Intent(application, com.cellshield.app.service.BTSDetectionService::class.java).apply {
                 action = com.cellshield.app.service.BTSDetectionService.ACTION_START
             }
@@ -106,9 +123,10 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                 application.startService(serviceIntent)
             }
 
-            android.util.Log.d("DashboardViewModel", "Service start command sent successfully")
+            android.util.Log.d("DashboardViewModel", "Background service start command sent")
         } catch (e: Exception) {
             android.util.Log.e("DashboardViewModel", "Error starting service", e)
+            _detectionStatus.value = "Error: ${e.message}"
         }
     }
 
@@ -116,166 +134,25 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
      * Stop BTS detection scanning
      */
     fun stopScanning() {
+        android.util.Log.d("DashboardViewModel", "stopScanning() called")
+
         _isScanning.value = false
         _detectionStatus.value = "Idle"
         _currentDetectionResult.value = null
 
-        // 🔥 Cancel scanning notification
-        notificationManager.cancelScanningNotification()
-    }
-
-    /**
-     * Run a single detection scan
-     */
-    fun runSingleScan(onComplete: (DetectionResult) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val result = btsDetector.detectFakeBTS(telephonyManager)
-
-                withContext(Dispatchers.Main) {
-                    _currentDetectionResult.value = result
-                    onComplete(result)
-                }
-
-                if (result.isThreats) {
-                    handleThreatDetection(result)
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    val errorResult = DetectionResult(
-                        isThreats = false,
-                        riskLevel = 0,
-                        confidence = "ERROR",
-                        errorMessage = e.message
-                    )
-                    onComplete(errorResult)
-                }
-            }
+        // 🔥 Stop background service
+        val serviceIntent = Intent(application, com.cellshield.app.service.BTSDetectionService::class.java).apply {
+            action = com.cellshield.app.service.BTSDetectionService.ACTION_STOP
         }
-    }
+        application.stopService(serviceIntent)
 
-    /**
-     * Handle detected threats - save to database and create alerts
-     */
-    private suspend fun handleThreatDetection(result: DetectionResult) {
-        withContext(Dispatchers.IO) {
-            try {
-                // Determine severity based on risk level and confidence
-                val severity = when {
-                    result.riskLevel >= 8 || result.confidence == "HIGH" -> "High"
-                    result.riskLevel >= 5 || result.confidence == "MEDIUM" -> "Medium"
-                    else -> "Low"
-                }
-
-                val timestamp = System.currentTimeMillis()
-
-                // Create detection event for history
-                val event = DetectionEvent(
-                    title = if (result.isDowngrade) "Network Downgrade Detected" else "Suspicious Cell Tower Detected",
-                    details = result.detectionReasons.joinToString(", "),
-                    severity = severity,
-                    towerId = result.suspiciousCells.firstOrNull() ?: "Unknown",
-                    signalStrength = result.cellDetails.firstOrNull()?.signalStrength,
-                    location = null // You can add location if available
-                )
-
-                // Save to Room database (local)
-                historyDao.insertEvent(event)
-
-                // Create alert for real-time notification
-                val alert = Alert(
-                    id = timestamp.toString(),
-                    title = event.title,
-                    location = "Operator: ${result.networkOperator}",
-                    severity = severity,
-                    timestamp = timestamp
-                )
-
-                // 🔥 Save alert to Firebase Firestore
-                saveAlertToFirebase(alert)
-
-                // 🔥 Save detection event to Firebase Firestore
-                saveDetectionEventToFirebase(event, timestamp)
-
-                // Add to alerts list
-                withContext(Dispatchers.Main) {
-                    _alerts.value = listOf(alert) + _alerts.value
-                }
-
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
-
-    /**
-     * Save alert to Firebase Firestore
-     */
-    private fun saveAlertToFirebase(alert: Alert) {
-        try {
-            com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                .collection("alerts")
-                .document(alert.id)
-                .set(alert)
-                .addOnSuccessListener {
-                    android.util.Log.d("DashboardViewModel", "Alert saved to Firebase: ${alert.id}")
-                }
-                .addOnFailureListener { e ->
-                    android.util.Log.e("DashboardViewModel", "Failed to save alert to Firebase", e)
-                }
-        } catch (e: Exception) {
-            android.util.Log.e("DashboardViewModel", "Error saving alert to Firebase", e)
-        }
-    }
-
-    /**
-     * Save detection event to Firebase Firestore
-     */
-    private fun saveDetectionEventToFirebase(event: DetectionEvent, timestamp: Long) {
-        try {
-            val eventData = hashMapOf(
-                "title" to event.title,
-                "details" to event.details,
-                "severity" to event.severity,
-                "towerId" to event.towerId,
-                "signalStrength" to event.signalStrength,
-                "location" to event.location,
-                "timestamp" to timestamp
-            )
-
-            com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                .collection("detection_events")
-                .document(timestamp.toString())
-                .set(eventData)
-                .addOnSuccessListener {
-                    android.util.Log.d("DashboardViewModel", "Detection event saved to Firebase: $timestamp")
-                }
-                .addOnFailureListener { e ->
-                    android.util.Log.e("DashboardViewModel", "Failed to save detection event to Firebase", e)
-                }
-        } catch (e: Exception) {
-            android.util.Log.e("DashboardViewModel", "Error saving detection event to Firebase", e)
-        }
-    }
-
-    /**
-     * Reset detection alert count
-     */
-    fun resetDetectionAlerts() {
-        btsDetector.resetAlertCount()
-    }
-
-    /**
-     * Clear detection history
-     */
-    fun clearDetectionHistory() {
-        btsDetector.clearHistory()
+        android.util.Log.d("DashboardViewModel", "Background service stop command sent")
     }
 
     // ============ EXISTING FUNCTIONS ============
 
     suspend fun exportHistoryToTxt(startDate: Long, endDate: Long): File? {
-        return withContext(Dispatchers.IO) {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val events = historyDao.getEventsForExport(startDate, endDate)
                 if (events.isEmpty()) {
@@ -323,11 +200,7 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                 if (error != null) { return@addSnapshotListener }
 
                 if (snapshot != null && !snapshot.isEmpty) {
-                    // Use Firestore alerts if available
                     _alerts.value = snapshot.toObjects(Alert::class.java)
-                } else {
-                    // ✅ Start with empty list - real alerts will be added by detection
-                    // Alerts are kept empty until real detection creates them
                 }
             }
     }
@@ -340,7 +213,7 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
     override fun onCleared() {
         super.onCleared()
-        stopScanning() // Stop scanning when ViewModel is destroyed
+        stopScanning()
     }
 
     companion object {

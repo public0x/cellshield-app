@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import com.cellshield.app.MainActivity
 import com.cellshield.app.btsdetection.BTSDetector
 import com.cellshield.app.btsdetection.BTSNotificationManager
+import com.cellshield.app.btsdetection.DetectionBroadcaster
 import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DetectionEvent
 import com.cellshield.app.MainApplication
@@ -127,6 +128,9 @@ class BTSDetectionService : Service() {
                 val result = btsDetector.detectFakeBTS(telephonyManager)
 
                 detectionCount++
+
+                // 🔥 Broadcast result to ViewModel/UI
+                com.cellshield.app.btsdetection.DetectionBroadcaster.broadcast(result)
 
                 // Update foreground notification with stats
                 updateForegroundNotification()

@@ -101,12 +101,27 @@ class BTSNotificationManager(private val context: Context) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
             putExtra("open_alerts", true)
+            putExtra("show_countermeasures", true) // ✅ Trigger countermeasures dialog
+            putExtra("detection_result", result.riskLevel) // Pass risk level
         }
 
         val pendingIntent = PendingIntent.getActivity(
             context,
             0,
             intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        // ✅ Add countermeasures action button
+        val countermeasuresIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            putExtra("show_countermeasures", true)
+            putExtra("detection_result", result.riskLevel)
+        }
+        val countermeasuresPendingIntent = PendingIntent.getActivity(
+            context,
+            1,
+            countermeasuresIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -121,7 +136,12 @@ class BTSNotificationManager(private val context: Context) {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .setVibrate(longArrayOf(0, 500, 250, 500))
-            .setOnlyAlertOnce(false) // Always alert for high priority
+            .setOnlyAlertOnce(false)
+            .addAction(
+                android.R.drawable.ic_menu_compass,
+                "Countermeasures", // ✅ New action button
+                countermeasuresPendingIntent
+            )
             .addAction(
                 android.R.drawable.ic_menu_close_clear_cancel,
                 "Dismiss",
@@ -132,7 +152,6 @@ class BTSNotificationManager(private val context: Context) {
         try {
             notificationManager.notify(NOTIFICATION_ID_HIGH, notification)
         } catch (e: SecurityException) {
-            // Permission denied - user hasn't granted notification permission
             android.util.Log.e("BTSNotificationManager", "Notification permission denied", e)
         }
     }
