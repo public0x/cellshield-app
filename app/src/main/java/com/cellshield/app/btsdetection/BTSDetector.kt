@@ -25,16 +25,17 @@ class BTSDetector(private val context: Context) {
     companion object {
         // Detection thresholds
         private const val MIN_CONSECUTIVE_ALERTS = 3
-        private const val SIGNAL_STRENGTH_THRESHOLD = -90// dBm
+        private const val SIGNAL_STRENGTH_THRESHOLD = -80// dBm
         private const val MAX_CELLS_NORMAL = 5
         private const val MIN_REGISTERED_CELLS = 1
 
         // Known legitimate operators - ADD YOUR LOCAL CARRIERS HERE
         private val KNOWN_OPERATORS = setOf(
             // Malaysia Known Carriers
-            "50210", "50214", "50218", "50212", "50219", "50213", "50216",
-            "502156", "502151", "502155", "50220", "50217", "502154", "50211",
-            "502157", "502150", "502153", "502152", "50201"
+            "50000"
+           // "50210", "50214", "50218", "50212", "50219", "50213", "50216",
+            //"502156", "502151", "502155", "50220", "50217", "502154", "50211",
+            //"502157", "502150", "502153", "502152", "50201"
         )
     }
 

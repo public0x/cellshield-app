@@ -16,7 +16,6 @@ import androidx.core.app.NotificationCompat
 import com.cellshield.app.MainActivity
 import com.cellshield.app.btsdetection.BTSDetector
 import com.cellshield.app.btsdetection.BTSNotificationManager
-import com.cellshield.app.btsdetection.DetectionBroadcaster
 import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DetectionEvent
 import com.cellshield.app.MainApplication
@@ -181,13 +180,13 @@ class BTSDetectionService : Service() {
                     location = null
                 )
 
-                // Save to Room database
+                // ALWAYS save to Room database (no cooldown for logging)
                 historyDao.insertEvent(event)
 
-                // Save to Firebase
+                // ALWAYS save to Firebase (no cooldown for logging)
                 saveToFirebase(event, timestamp, result)
 
-                // Send push notification
+                // 🔥 Send notification (cooldown is handled inside BTSNotificationManager)
                 notificationManager.sendThreatNotification(result)
 
                 // Update foreground notification

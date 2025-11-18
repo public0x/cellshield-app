@@ -252,16 +252,16 @@ fun HomeScreen(
     var showAddReviewDialog by remember { mutableStateOf(false) }
     var showBatteryWarningDialog by remember { mutableStateOf(false) }
     var showCountermeasuresDialog by remember { mutableStateOf(false) }
-    var countermeasuresResult by remember { mutableStateOf<DetectionResult?>(null) }
 
     // 🔥 Observe detection state
     val detectionResult by viewModel.currentDetectionResult.collectAsStateWithLifecycle()
     val detectionStatus by viewModel.detectionStatus.collectAsStateWithLifecycle()
+    val shouldShowCountermeasures by viewModel.shouldShowCountermeasures.collectAsStateWithLifecycle()
 
-    // 🔥 Capture in local variable to fix smart cast issues
+    // 🔥 Capture in local variable
     val currentResult = detectionResult
 
-    // 🔥 Start/Stop scanning based on toggle
+    // 🔥 Start/Stop scanning
     LaunchedEffect(scanning) {
         if (scanning) {
             viewModel.startScanning()
@@ -270,11 +270,11 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(currentResult) {
-        if (currentResult?.isThreats == true &&
-            (currentResult.riskLevel >= 5 || currentResult.confidence != "LOW")) {
-            // Auto-show countermeasures for medium/high threats
-            countermeasuresResult = currentResult
+    // 🔥 FIXED: Watch for countermeasures trigger from ViewModel
+    LaunchedEffect(shouldShowCountermeasures) {
+        android.util.Log.d("HomeScreen", "shouldShowCountermeasures changed: $shouldShowCountermeasures")
+        if (shouldShowCountermeasures) {
+            android.util.Log.d("HomeScreen", "Opening countermeasures dialog")
             showCountermeasuresDialog = true
         }
     }
@@ -470,15 +470,14 @@ fun HomeScreen(
             }
         }
 
-        // 🔥 NEW: Detection Details (when threats detected)
+        // 🔥 Detection Details (when threats detected)
         if (currentResult?.isThreats == true) {
             item {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            // Show countermeasures when card is tapped
-                            countermeasuresResult = currentResult
+                            // 🔥 Manual trigger - show immediately without cooldown
                             showCountermeasuresDialog = true
                         },
                     shape = RoundedCornerShape(16.dp),
@@ -510,7 +509,7 @@ fun HomeScreen(
                             // Countermeasures button
                             TextButton(
                                 onClick = {
-                                    countermeasuresResult = currentResult
+                                    // 🔥 Manual trigger - show immediately
                                     showCountermeasuresDialog = true
                                 }
                             ) {
@@ -688,14 +687,18 @@ fun HomeScreen(
         )
     }
 
-    // Countermeasures Dialog
-    if (showCountermeasuresDialog && countermeasuresResult != null) {
+    // 🔥 FIXED: Countermeasures Dialog
+    if (showCountermeasuresDialog && currentResult != null) {
+        android.util.Log.d("HomeScreen", "Showing countermeasures dialog")
         CountermeasuresDialog(
-            detectionResult = countermeasuresResult!!,
-            onDismiss = { showCountermeasuresDialog = false }
+            detectionResult = currentResult,
+            onDismiss = {
+                android.util.Log.d("HomeScreen", "Countermeasures dialog dismissed")
+                showCountermeasuresDialog = false
+                viewModel.dismissCountermeasures()
+            }
         )
     }
-
 }
 
 /* ----------------------- AlertsScreen ----------------------- */
