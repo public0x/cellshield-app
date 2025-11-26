@@ -11,7 +11,7 @@ android {
     compileSdk = 36 // <-- UPDATED
     defaultConfig {
         applicationId = "com.cellshield.app"
-        minSdk = 28 // Changed from 26 to 28 for all libraries
+        minSdk = 29 // Changed from 26 to 28 for all libraries
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"

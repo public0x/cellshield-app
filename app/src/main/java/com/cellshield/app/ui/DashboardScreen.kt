@@ -74,6 +74,7 @@ import com.cellshield.app.util.rememberBTSPermissionsState
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.clickable
 import com.cellshield.app.btsdetection.DetectionResult
+import com.cellshield.app.util.BTSPermissionsState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,7 +178,9 @@ fun DashboardScreen(
         ) { screenIndex ->
             when (screenIndex) {
                 0 -> HomeScreen(
+
                     userPhone = userPhone,
+                    permissionsState = permissionsState,
                     userTelco = userTelco,
                     userPhotoUrl = userPhotoUrl,
                     scanning = scanning,
@@ -237,6 +240,7 @@ fun DashboardScreen(
 
 @Composable
 fun HomeScreen(
+    permissionsState: BTSPermissionsState,
     userPhone: String,
     userTelco: String,
     userPhotoUrl: String?,
@@ -345,9 +349,15 @@ fun HomeScreen(
                         checked = scanning,
                         onCheckedChange = { toggledOn ->
                             if (toggledOn) {
-                                showBatteryWarningDialog = true
+                                // Check permissions FIRST before showing battery dialog
+                                if (permissionsState.hasPermissions) {
+                                    showBatteryWarningDialog = true
+                                } else {
+                                    permissionsState.requestPermissions()
+                                }
                             } else {
                                 onScanToggled(false)
+                                viewModel.stopScanning()
                             }
                         },
                         colors = SwitchDefaults.colors(
@@ -458,7 +468,7 @@ fun HomeScreen(
                             value = currentResult?.riskLevel?.toString() ?: "-"
                         )
                         ThreatStat(
-                            label = "Confidence",
+                            label = "Severity",
                             value = currentResult?.confidence ?: "-"
                         )
                         ThreatStat(
@@ -1096,7 +1106,7 @@ private fun shareFile(context: Context, file: File) {
  * A custom modifier that hides a composable by laying it out with zero size
  * when `isVisible` is false. This keeps the composable "alive" in the composition.
  */
-fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
+/**fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         if (isVisible) {
@@ -1109,4 +1119,4 @@ fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
             layout(0, 0) {}
         }
     }
-)
+)*/
