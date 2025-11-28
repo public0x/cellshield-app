@@ -9,8 +9,9 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" /> <!-- ✅ ADD THIS -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" /> <!-- ✅ ADD THIS (Android 14+) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 
     <application
         android:name=".MainApplication"
@@ -32,7 +33,6 @@
             </intent-filter>
         </activity>
 
-        <!-- ✅ ADD SERVICE DECLARATION -->
         <service
             android:name=".service.BTSDetectionService"
             android:enabled="true"

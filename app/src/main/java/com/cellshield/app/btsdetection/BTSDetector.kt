@@ -24,15 +24,15 @@ class BTSDetector(private val context: Context) {
     // Configuration - Tune these values for your region
     companion object {
         // Detection thresholds
-        private const val MIN_CONSECUTIVE_ALERTS = 1 //test:1 , normal: 3
-        private const val SIGNAL_STRENGTH_THRESHOLD = -100// dBm test:-100, normal: 60
-        private const val MAX_CELLS_NORMAL = 2 //test:2, normal: 5
+        private const val MIN_CONSECUTIVE_ALERTS = 3 //test:1 , normal: 3
+        private const val SIGNAL_STRENGTH_THRESHOLD = -60// dBm test:-100, normal: 60
+        private const val MAX_CELLS_NORMAL = 5 //test:2, normal: 5
         private const val MIN_REGISTERED_CELLS = 1
 
         // Known legitimate operators - ADD YOUR LOCAL CARRIERS HERE
         private val KNOWN_OPERATORS = setOf(
             // Malaysia Known Carriers
-           "50210", "50214", "50218", "50212", "50219", "50213", "50216", "502156", "502151", "502155", "50220", "50217", "502154", "50211",
+           "50210", "50214", "50218", "502152", "50212", "50219", "50213", "50216", "502156", "502151", "502155", "50220", "50217", "502154", "50211",
             "502157", "502150", "502153", "502152", "50201"
         )
     }
@@ -337,8 +337,8 @@ class BTSDetector(private val context: Context) {
     }
 
     private fun isHighConfidenceDetection(result: EnhancedDetectionResult): Boolean {
-        val riskThreshold = 2 //test: 2, normal: 5
-        val minimumReasons = 1 //test:1, normal: 2
+        val riskThreshold = 5 //test: 2, normal: 5
+        val minimumReasons = 2 //test:1, normal: 2
 
         return (result.riskLevel >= riskThreshold) ||
                 (result.detectionReasons.size >= minimumReasons && result.riskLevel >= 3)
