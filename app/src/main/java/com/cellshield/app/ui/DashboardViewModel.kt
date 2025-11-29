@@ -28,6 +28,10 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.graphics.pdf.PdfDocument
+import android.graphics.Paint
+import android.graphics.Typeface
+import java.io.FileOutputStream
 
 class DashboardViewModel(private val application: Application) : ViewModel() {
 
@@ -242,6 +246,154 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                 val file = File(context.cacheDir, fileName)
 
                 file.writeText(content)
+
+                return@withContext file
+
+            } catch (e: Exception) {
+                e.printStackTrace()
+                return@withContext null
+            }
+        }
+    }
+
+    suspend fun exportHistoryToPdf(startDate: Long, endDate: Long): File? {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val events = historyDao.getEventsForExport(startDate, endDate)
+                if (events.isEmpty()) {
+                    return@withContext null
+                }
+
+                val dateFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+                val pdfDocument = PdfDocument()
+
+                // Page dimensions (A4: 595 x 842 points)
+                val pageWidth = 595
+                val pageHeight = 842
+                val margin = 40
+                val contentWidth = pageWidth - (2 * margin)
+
+                // Paint configurations
+                val titlePaint = Paint().apply {
+                    textSize = 20f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    color = android.graphics.Color.BLACK
+                }
+
+                val headerPaint = Paint().apply {
+                    textSize = 12f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                    color = android.graphics.Color.BLACK
+                }
+
+                val bodyPaint = Paint().apply {
+                    textSize = 10f
+                    color = android.graphics.Color.DKGRAY
+                }
+
+                val severityPaint = Paint().apply {
+                    textSize = 10f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+
+                var pageNumber = 1
+                var pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                var page = pdfDocument.startPage(pageInfo)
+                var canvas = page.canvas
+                var yPosition = margin + 30f
+
+                // Draw title
+                canvas.drawText("CellShield History Export", margin.toFloat(), yPosition, titlePaint)
+                yPosition += 30f
+
+                // Draw date range
+                val period = "Period: ${dateFormatter.format(Date(startDate))} to ${dateFormatter.format(Date(endDate))}"
+                canvas.drawText(period, margin.toFloat(), yPosition, bodyPaint)
+                yPosition += 30f
+
+                // Draw separator line
+                canvas.drawLine(margin.toFloat(), yPosition, (pageWidth - margin).toFloat(), yPosition, bodyPaint)
+                yPosition += 20f
+
+                // Draw events
+                events.forEach { event ->
+                    // Check if we need a new page
+                    if (yPosition > pageHeight - 100) {
+                        pdfDocument.finishPage(page)
+                        pageNumber++
+                        pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                        page = pdfDocument.startPage(pageInfo)
+                        canvas = page.canvas
+                        yPosition = margin + 30f
+                    }
+
+                    // Date
+                    canvas.drawText("Date: ${dateFormatter.format(Date(event.timestamp))}", margin.toFloat(), yPosition, headerPaint)
+                    yPosition += 18f
+
+                    // Title
+                    canvas.drawText("Title: ${event.title}", margin.toFloat(), yPosition, bodyPaint)
+                    yPosition += 15f
+
+                    // Severity with color
+                    severityPaint.color = when (event.severity) {
+                        "High" -> android.graphics.Color.RED
+                        "Medium" -> android.graphics.Color.rgb(255, 165, 0) // Orange
+                        else -> android.graphics.Color.rgb(0, 150, 200) // Cyan
+                    }
+                    canvas.drawText("Severity: ${event.severity}", margin.toFloat(), yPosition, severityPaint)
+                    yPosition += 15f
+
+                    // Details (wrap text if too long)
+                    val details = "Details: ${event.details}"
+                    if (details.length > 70) {
+                        val lines = details.chunked(70)
+                        lines.forEach { line ->
+                            canvas.drawText(line, margin.toFloat(), yPosition, bodyPaint)
+                            yPosition += 15f
+                        }
+                    } else {
+                        canvas.drawText(details, margin.toFloat(), yPosition, bodyPaint)
+                        yPosition += 15f
+                    }
+
+                    // Tower ID
+                    event.towerId?.let {
+                        canvas.drawText("Tower ID: $it", margin.toFloat(), yPosition, bodyPaint)
+                        yPosition += 15f
+                    }
+
+                    // Signal Strength
+                    event.signalStrength?.let {
+                        canvas.drawText("Signal: $it dBm", margin.toFloat(), yPosition, bodyPaint)
+                        yPosition += 15f
+                    }
+
+                    // Location
+                    event.location?.let {
+                        canvas.drawText("Location: $it", margin.toFloat(), yPosition, bodyPaint)
+                        yPosition += 15f
+                    }
+
+                    // Separator
+                    yPosition += 5f
+                    canvas.drawLine(margin.toFloat(), yPosition, (pageWidth - margin).toFloat(), yPosition, bodyPaint)
+                    yPosition += 15f
+                }
+
+                // Finish last page
+                pdfDocument.finishPage(page)
+
+                // Save PDF to file
+                val context: Context = application
+                val fileName = "cellshield_export_${System.currentTimeMillis()}.pdf"
+                val file = File(context.cacheDir, fileName)
+
+                FileOutputStream(file).use { outputStream ->
+                    pdfDocument.writeTo(outputStream)
+                }
+
+                pdfDocument.close()
 
                 return@withContext file
 

@@ -940,6 +940,8 @@ private fun ActualMapContent(alerts: List<Alert>) {
 @Composable
 fun HistoryScreen(history: List<DetectionEvent>) {
     var showDatePicker by remember { mutableStateOf(false) }
+    var showExportMenu by remember { mutableStateOf(false) }
+    var selectedExportFormat by remember { mutableStateOf("PDF") }
     val dateRangePickerState = rememberDateRangePickerState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -951,12 +953,41 @@ fun HistoryScreen(history: List<DetectionEvent>) {
                 title = { },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
-                    IconButton(onClick = { showDatePicker = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = "Export History",
-                            tint = LightBlue
-                        )
+                    Box {
+                        IconButton(onClick = { showExportMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Export History",
+                                tint = LightBlue
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showExportMenu,
+                            onDismissRequest = { showExportMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Export as PDF") },
+                                onClick = {
+                                    selectedExportFormat = "PDF"
+                                    showExportMenu = false
+                                    showDatePicker = true
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Share, contentDescription = "PDF")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export as TXT") },
+                                onClick = {
+                                    selectedExportFormat = "TXT"
+                                    showExportMenu = false
+                                    showDatePicker = true
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Share, contentDescription = "TXT")
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -1015,9 +1046,15 @@ fun HistoryScreen(history: List<DetectionEvent>) {
                         val endDate = dateRangePickerState.selectedEndDateMillis
                         if (startDate != null && endDate != null) {
                             scope.launch {
-                                val file = viewModel.exportHistoryToTxt(startDate, endDate)
+                                val file = if (selectedExportFormat == "PDF") {
+                                    viewModel.exportHistoryToPdf(startDate, endDate)
+                                } else {
+                                    viewModel.exportHistoryToTxt(startDate, endDate)
+                                }
+
                                 if (file != null) {
                                     shareFile(context, file)
+                                    Toast.makeText(context, "Exported as $selectedExportFormat", Toast.LENGTH_SHORT).show()
                                 } else {
                                     Toast.makeText(context, "No history found for this period", Toast.LENGTH_SHORT).show()
                                 }
@@ -1028,7 +1065,7 @@ fun HistoryScreen(history: List<DetectionEvent>) {
                     },
                     enabled = dateRangePickerState.selectedEndDateMillis != null
                 ) {
-                    Text("Export")
+                    Text("Export as $selectedExportFormat")
                 }
             },
             dismissButton = {
@@ -1166,8 +1203,16 @@ private fun shareFile(context: Context, file: File) {
             "${BuildConfig.APPLICATION_ID}.provider",
             file
         )
+
+        // Detect MIME type based on file extension
+        val mimeType = when (file.extension.lowercase()) {
+            "pdf" -> "application/pdf"
+            "txt" -> "text/plain"
+            else -> "application/octet-stream"
+        }
+
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "CellShield History Export")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
