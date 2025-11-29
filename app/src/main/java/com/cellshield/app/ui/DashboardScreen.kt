@@ -105,6 +105,7 @@ fun DashboardScreen(
     val userPhotoUrl = userProfile?.photoUrl ?: AuthManager.getCurrentUserPhoto()
     var scanning by remember { mutableStateOf(false) }
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
+    val mapAlerts by viewModel.mapAlerts.collectAsStateWithLifecycle()
     val history by viewModel.historyEvents.collectAsStateWithLifecycle()
     val reviews by viewModel.reviews.collectAsStateWithLifecycle()
     val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
@@ -207,7 +208,7 @@ fun DashboardScreen(
                     viewModel = viewModel // ✅ Pass viewModel
                 )
                 1 -> AlertsScreen(alerts = alerts)
-                2 -> MapScreen(alerts = alerts)
+                2 -> MapScreen(alerts = mapAlerts)
                 3 -> HistoryScreen(history = history)
                 4 -> SettingsScreen(navController)
             }

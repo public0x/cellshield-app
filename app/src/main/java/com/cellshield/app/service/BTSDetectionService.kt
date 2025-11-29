@@ -20,6 +20,7 @@ import com.cellshield.app.btsdetection.BTSNotificationManager
 import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DetectionEvent
 import com.cellshield.app.MainApplication
+import com.cellshield.app.auth.AuthManager
 import kotlinx.coroutines.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -241,9 +242,13 @@ class BTSDetectionService : Service() {
                 "" // Empty if location not available
             }
 
+            // Get current user ID
+            val currentUserId = AuthManager.getCurrentUserId() ?: "anonymous"
+
             // Save alert with both GPS location and operator info
             val alert = Alert(
                 id = timestamp.toString(),
+                userId = currentUserId,
                 title = event.title,
                 location = locationString,
                 operator = result.networkOperator,
