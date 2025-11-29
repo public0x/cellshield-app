@@ -51,13 +51,20 @@ import com.cellshield.app.ui.theme.Cyan
 import com.cellshield.app.ui.theme.ErrorRed
 import com.cellshield.app.ui.theme.LightBlue
 import com.cellshield.app.ui.theme.SurfaceBlue
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
+import com.google.maps.android.compose.MapEffect
 import com.google.maps.android.compose.rememberCameraPositionState
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.heatmaps.HeatmapTileProvider
+import com.google.maps.android.heatmaps.WeightedLatLng
+import com.google.android.gms.maps.model.TileOverlayOptions
 import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
@@ -751,7 +758,7 @@ fun AlertsScreen(alerts: List<Alert>) {
                     icon = Icons.Filled.Warning,
                     iconColor = iconColor,
                     title = alert.title,
-                    location = alert.location ?: "",
+                    location = if (alert.operator.isNotEmpty()) "Operator: ${alert.operator}" else alert.location,
                     severity = alert.severity,
                     severityColor = iconColor,
                     severityBgColor = bgColor
@@ -818,42 +825,112 @@ fun MapScreen(alerts: List<Alert>) {
 
 @Composable
 private fun ActualMapContent(alerts: List<Alert>) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val kualaLumpur = LatLng(3.1390, 101.6869)
+
+    var currentLocation by remember { mutableStateOf<LatLng?>(null) }
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(kualaLumpur, 10f)
     }
-    val alertMarkers = remember(alerts) {
-        alerts.mapNotNull { alert ->
+
+    // Check if location permission is granted
+    val hasLocationPermission = remember {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    // Fetch current location
+    LaunchedEffect(hasLocationPermission) {
+        if (hasLocationPermission) {
+            try {
+                val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
+                val cancellationTokenSource = CancellationTokenSource()
+
+                fusedLocationClient.getCurrentLocation(
+                    Priority.PRIORITY_HIGH_ACCURACY,
+                    cancellationTokenSource.token
+                ).addOnSuccessListener { location ->
+                    location?.let {
+                        val userLocation = LatLng(it.latitude, it.longitude)
+                        currentLocation = userLocation
+                        // Move camera to user's location
+                        scope.launch {
+                            cameraPositionState.animate(
+                                CameraUpdateFactory.newLatLngZoom(userLocation, 14f),
+                                durationMs = 1000
+                            )
+                        }
+                    }
+                }
+            } catch (e: SecurityException) {
+                // Location permission not granted
+                android.util.Log.e("MapScreen", "Location permission error", e)
+            }
+        }
+    }
+
+    // Parse alert locations for heatmap
+    val heatmapData = remember(alerts, currentLocation) {
+        val weightedPoints = mutableListOf<WeightedLatLng>()
+
+        // Add current location as a reference point if available
+        currentLocation?.let {
+            weightedPoints.add(WeightedLatLng(it, 0.5))
+        }
+
+        // Add alerts with weight based on severity
+        alerts.forEach { alert ->
             val parts = alert.location?.split(",")
             if (parts?.size == 2) {
                 try {
                     val lat = parts[0].trim().toDouble()
                     val lng = parts[1].trim().toDouble()
-                    LatLng(lat, lng) to alert
+                    val weight = when (alert.severity) {
+                        "High" -> 10.0
+                        "Medium" -> 5.0
+                        else -> 2.0
+                    }
+                    weightedPoints.add(WeightedLatLng(LatLng(lat, lng), weight))
                 } catch (e: NumberFormatException) {
-                    null
+                    android.util.Log.e("MapScreen", "Error parsing alert location", e)
                 }
-            } else {
-                null
             }
         }
+
+        weightedPoints
     }
 
     GoogleMap(
         modifier = Modifier.fillMaxSize(),
-        cameraPositionState = cameraPositionState
+        cameraPositionState = cameraPositionState,
+        properties = MapProperties(
+            isMyLocationEnabled = hasLocationPermission
+        ),
+        uiSettings = MapUiSettings(
+            myLocationButtonEnabled = true,
+            zoomControlsEnabled = true
+        )
     ) {
-        alertMarkers.forEach { (position, alert) ->
-            Marker(
-                state = MarkerState(position = position),
-                title = alert.title,
-                snippet = "Severity: ${alert.severity}",
-                icon = if (alert.severity == "High") {
-                    BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)
-                } else {
-                    BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ORANGE)
-                }
-            )
+        // Add heatmap overlay
+        if (heatmapData.isNotEmpty()) {
+            MapEffect(heatmapData) { map ->
+                val provider = HeatmapTileProvider.Builder()
+                    .weightedData(heatmapData)
+                    .radius(50) // Radius of influence for each point
+                    .opacity(0.7) // Transparency of the heatmap
+                    .build()
+
+                map.addTileOverlay(
+                    TileOverlayOptions().tileProvider(provider)
+                )
+            }
         }
     }
 }

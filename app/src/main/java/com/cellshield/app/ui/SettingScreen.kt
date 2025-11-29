@@ -157,6 +157,7 @@ fun SettingsScreen(navController: NavController) {
                     id = "",
                     title = alertTitle,
                     location = "3.0160, 101.7110",
+                    operator = "Test Operator",
                     severity = "High",
                     timestamp = System.currentTimeMillis()
                 )

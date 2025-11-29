@@ -23,6 +23,13 @@ import com.cellshield.app.MainApplication
 import kotlinx.coroutines.*
 import java.text.SimpleDateFormat
 import java.util.*
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 
 class BTSDetectionService : Service() {
 
@@ -46,6 +53,7 @@ class BTSDetectionService : Service() {
     private lateinit var telephonyManager: TelephonyManager
     private lateinit var notificationManager: BTSNotificationManager
     private lateinit var historyDao: com.cellshield.app.data.HistoryDao
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
 
     private var serviceJob: Job? = null
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -54,6 +62,12 @@ class BTSDetectionService : Service() {
     private var threatCount = 0
     private var lastThreatTime = 0L
 
+    // Store current location
+    @Volatile
+    private var currentLatitude: Double? = null
+    @Volatile
+    private var currentLongitude: Double? = null
+
     override fun onCreate() {
         super.onCreate()
 
@@ -61,6 +75,7 @@ class BTSDetectionService : Service() {
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
         notificationManager = BTSNotificationManager(applicationContext)
         historyDao = (application as MainApplication).database.historyDao()
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
 
         createNotificationChannel()
         android.util.Log.d("BTSDetectionService", "Service created")
@@ -99,10 +114,15 @@ class BTSDetectionService : Service() {
             startForeground(NOTIFICATION_ID, createForegroundNotification())
         }
 
+        // Update initial location
+        updateCurrentLocation()
+
         // Start detection loop
         serviceJob = serviceScope.launch {
             while (isActive && isServiceRunning) {
                 try {
+                    // Update location periodically
+                    updateCurrentLocation()
                     performDetection()
                     delay(SCAN_INTERVAL_MS)
                 } catch (e: Exception) {
@@ -214,11 +234,19 @@ class BTSDetectionService : Service() {
      */
     private fun saveToFirebase(event: DetectionEvent, timestamp: Long, result: com.cellshield.app.btsdetection.DetectionResult) {
         try {
-            // Save alert
+            // Format location as "lat,lng" for heatmap
+            val locationString = if (currentLatitude != null && currentLongitude != null) {
+                "$currentLatitude,$currentLongitude"
+            } else {
+                "" // Empty if location not available
+            }
+
+            // Save alert with both GPS location and operator info
             val alert = Alert(
                 id = timestamp.toString(),
                 title = event.title,
-                location = "Operator: ${result.networkOperator}",
+                location = locationString,
+                operator = result.networkOperator,
                 severity = event.severity,
                 timestamp = timestamp
             )
@@ -361,6 +389,49 @@ class BTSDetectionService : Service() {
 
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.createNotificationChannel(channel)
+        }
+    }
+
+    /**
+     * Update current location
+     */
+    private fun updateCurrentLocation() {
+        try {
+            // Check if we have location permission
+            val hasFineLocation = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+            val hasCoarseLocation = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+
+            if (!hasFineLocation && !hasCoarseLocation) {
+                android.util.Log.w("BTSDetectionService", "No location permission")
+                return
+            }
+
+            // Get current location
+            val cancellationTokenSource = CancellationTokenSource()
+            fusedLocationClient.getCurrentLocation(
+                Priority.PRIORITY_HIGH_ACCURACY,
+                cancellationTokenSource.token
+            ).addOnSuccessListener { location ->
+                location?.let {
+                    currentLatitude = it.latitude
+                    currentLongitude = it.longitude
+                    android.util.Log.d(
+                        "BTSDetectionService",
+                        "Location updated: ${it.latitude}, ${it.longitude}"
+                    )
+                }
+            }.addOnFailureListener { e ->
+                android.util.Log.e("BTSDetectionService", "Failed to get location", e)
+            }
+        } catch (e: SecurityException) {
+            android.util.Log.e("BTSDetectionService", "Location permission error", e)
         }
     }
 
