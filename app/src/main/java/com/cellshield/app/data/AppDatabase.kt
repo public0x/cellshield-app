@@ -60,7 +60,7 @@ interface HistoryDao {
 
 // --- DATABASE ---
 // This is the main database class for the application.
-@Database(entities = [DetectionEvent::class], version = 2, exportSchema = false) //  👈  Version bump
+@Database(entities = [DetectionEvent::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun historyDao(): HistoryDao
@@ -72,8 +72,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun getDatabase(context: Context): AppDatabase {
             return Instance ?: synchronized(this) {
                 Room.databaseBuilder(context, AppDatabase::class.java, "cellshield_database")
-                    // .fallbackToDestructiveMigration() // <-- REMOVED. Wipes old data.
-                    // For production, you MUST implement a real Migration strategy.
+                    .fallbackToDestructiveMigration()
                     .build()
                     .also { Instance = it }
             }

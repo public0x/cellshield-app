@@ -51,19 +51,37 @@ import com.cellshield.app.ui.theme.Cyan
 import com.cellshield.app.ui.theme.ErrorRed
 import com.cellshield.app.ui.theme.LightBlue
 import com.cellshield.app.ui.theme.SurfaceBlue
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
+import com.google.maps.android.compose.MapEffect
 import com.google.maps.android.compose.rememberCameraPositionState
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
+import com.google.maps.android.compose.MapProperties
+import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.heatmaps.HeatmapTileProvider
+import com.google.maps.android.heatmaps.WeightedLatLng
+import com.google.android.gms.maps.model.TileOverlayOptions
 import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import com.cellshield.app.util.rememberBTSPermissionsState
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.clickable
+import com.cellshield.app.btsdetection.DetectionResult
+import com.cellshield.app.util.BTSPermissionsState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,10 +105,52 @@ fun DashboardScreen(
     val userPhotoUrl = userProfile?.photoUrl ?: AuthManager.getCurrentUserPhoto()
     var scanning by remember { mutableStateOf(false) }
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
+    val mapAlerts by viewModel.mapAlerts.collectAsStateWithLifecycle()
     val history by viewModel.historyEvents.collectAsStateWithLifecycle()
     val reviews by viewModel.reviews.collectAsStateWithLifecycle()
     val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
     val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
+
+    // ✅ ADD PERMISSIONS HANDLING
+    val context = LocalContext.current
+    var showPermissionsDialog by remember { mutableStateOf(false) }
+    val permissionsState = rememberBTSPermissionsState { granted: Boolean ->
+        if (granted) {
+            Toast.makeText(context, "Permissions granted. You can now start scanning.", Toast.LENGTH_SHORT).show()
+        } else {
+            // Check specifically what was denied
+            val notificationsDenied = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            } else {
+                false
+            }
+
+            if (notificationsDenied) {
+                Toast.makeText(
+                    context,
+                    "Notifications denied - you'll only see in-app alerts",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(
+                    context,
+                    "Location/Phone permissions required for detection",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    // Check permissions before scanning
+    LaunchedEffect(scanning) {
+        if (scanning && !permissionsState.hasPermissions) {
+            scanning = false
+            showPermissionsDialog = true
+        }
+    }
 
     Scaffold(
         modifier = Modifier.navigationBarsPadding(),
@@ -120,14 +180,15 @@ fun DashboardScreen(
             }
         }
     ) { innerPadding ->
-        // Use Crossfade for better performance - only one screen is composed at a time
         Crossfade(
             targetState = selectedItem,
             modifier = Modifier.padding(innerPadding).fillMaxSize()
         ) { screenIndex ->
             when (screenIndex) {
                 0 -> HomeScreen(
+
                     userPhone = userPhone,
+                    permissionsState = permissionsState,
                     userTelco = userTelco,
                     userPhotoUrl = userPhotoUrl,
                     scanning = scanning,
@@ -143,20 +204,51 @@ fun DashboardScreen(
                         }
                         val review = Review(userId = uid, name = name, text = text, rating = rating)
                         ReviewRepository.addReview(review) { success, error -> done(success, error) }
-                    }
+                    },
+                    viewModel = viewModel // ✅ Pass viewModel
                 )
                 1 -> AlertsScreen(alerts = alerts)
-                2 -> MapScreen(alerts = alerts)
+                2 -> MapScreen(alerts = mapAlerts)
                 3 -> HistoryScreen(history = history)
                 4 -> SettingsScreen(navController)
             }
         }
     }
+
+    // ✅ Add permissions dialog
+    if (showPermissionsDialog) {
+        AlertDialog(
+            onDismissRequest = { showPermissionsDialog = false },
+            title = { Text("Permissions Required") },
+            text = {
+                Text("BTS detection requires:\n\n• Location access\n• Phone state access\n• Notification permission (optional)\n\nThese permissions are needed to scan cellular networks and detect suspicious towers.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showPermissionsDialog = false
+                    permissionsState.requestPermissions()
+                }) {
+                    Text("Grant Permissions")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPermissionsDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
+
 /* ----------------------- HomeScreen ----------------------- */
+// Add this updated HomeScreen to replace the existing one in DashboardScreen.kt
+
+// Add this updated HomeScreen to replace the existing one in DashboardScreen.kt
+
 @Composable
 fun HomeScreen(
+    permissionsState: BTSPermissionsState,
     userPhone: String,
     userTelco: String,
     userPhotoUrl: String?,
@@ -165,11 +257,39 @@ fun HomeScreen(
     trends: List<DailyTrend>,
     latestEvent: DetectionEvent?,
     reviews: List<Review>,
-    onAddReview: (text: String, rating: Int, (Boolean, String?) -> Unit) -> Unit
+    onAddReview: (text: String, rating: Int, (Boolean, String?) -> Unit) -> Unit,
+    viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
 ) {
     val context = LocalContext.current
     var showAddReviewDialog by remember { mutableStateOf(false) }
     var showBatteryWarningDialog by remember { mutableStateOf(false) }
+    var showCountermeasuresDialog by remember { mutableStateOf(false) }
+
+    // 🔥 Observe detection state
+    val detectionResult by viewModel.currentDetectionResult.collectAsStateWithLifecycle()
+    val detectionStatus by viewModel.detectionStatus.collectAsStateWithLifecycle()
+    val shouldShowCountermeasures by viewModel.shouldShowCountermeasures.collectAsStateWithLifecycle()
+
+    // 🔥 Capture in local variable
+    val currentResult = detectionResult
+
+    // 🔥 Start/Stop scanning
+    LaunchedEffect(scanning) {
+        if (scanning) {
+            viewModel.startScanning()
+        } else {
+            viewModel.stopScanning()
+        }
+    }
+
+    // 🔥 FIXED: Watch for countermeasures trigger from ViewModel
+    LaunchedEffect(shouldShowCountermeasures) {
+        android.util.Log.d("HomeScreen", "shouldShowCountermeasures changed: $shouldShowCountermeasures")
+        if (shouldShowCountermeasures) {
+            android.util.Log.d("HomeScreen", "Opening countermeasures dialog")
+            showCountermeasuresDialog = true
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -237,9 +357,15 @@ fun HomeScreen(
                         checked = scanning,
                         onCheckedChange = { toggledOn ->
                             if (toggledOn) {
-                                showBatteryWarningDialog = true
+                                // Check permissions FIRST before showing battery dialog
+                                if (permissionsState.hasPermissions) {
+                                    showBatteryWarningDialog = true
+                                } else {
+                                    permissionsState.requestPermissions()
+                                }
                             } else {
                                 onScanToggled(false)
+                                viewModel.stopScanning()
                             }
                         },
                         colors = SwitchDefaults.colors(
@@ -253,19 +379,72 @@ fun HomeScreen(
             }
         }
 
-        // Current Threat Level
+
         item {
-            val (threatLevel, threatColor) = remember(scanning, latestEvent) {
-                val Orange = Color(0xFFFFA500)
-                when {
-                    scanning -> "Scanning..." to Cyan
-                    latestEvent == null -> "Safe" to Cyan
-                    latestEvent.severity == "High" -> "High" to ErrorRed
-                    latestEvent.severity == "Medium" -> "Moderate" to Orange
-                    else -> "Safe" to Cyan
+            val serviceRunning = com.cellshield.app.service.BTSDetectionService.isRunning()
+
+            if (scanning && serviceRunning) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Cyan.copy(alpha = 0.1f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = "Service Running",
+                            tint = Cyan,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                "Background Protection Active",
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    color = Cyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            )
+                            Text(
+                                "Detection continues even when app is closed",
+                                style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
+                            )
+                        }
+                    }
                 }
             }
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+        }
+
+        // 🔥 Current Threat Level (REAL DATA from your detection)
+        item {
+            val (threatLevel, threatColor, threatDescription) = remember(scanning, currentResult) {
+                val Orange = Color(0xFFFFA500)
+                when {
+                    scanning && currentResult == null -> Triple("Scanning...", Cyan, "Analyzing network...")
+                    currentResult?.errorMessage != null -> Triple("Error", ErrorRed, currentResult.errorMessage ?: "Unknown error")
+                    currentResult?.isThreats == true && currentResult.confidence == "HIGH" -> {
+                        Triple("HIGH RISK", ErrorRed, "Fake BTS detected with high confidence")
+                    }
+                    currentResult?.isThreats == true && currentResult.confidence == "MEDIUM" -> {
+                        Triple("MODERATE", Orange, "Suspicious activity detected")
+                    }
+                    currentResult?.isThreats == true -> {
+                        Triple("LOW RISK", Orange, "Potential threat detected")
+                    }
+                    currentResult != null -> Triple("SAFE", Cyan, "No threats detected")
+                    else -> Triple("IDLE", LightBlue, "Enable scanning to monitor network")
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
+            ) {
                 Column(Modifier.padding(16.dp)) {
                     Text("Current Threat Level", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -276,14 +455,111 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         )
+                        if (scanning && currentResult == null) {
+                            Spacer(Modifier.width(8.dp))
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                color = Cyan,
+                                strokeWidth = 2.dp
+                            )
+                        }
                     }
-                    Text("severity score", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(threatDescription, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+
                     Spacer(Modifier.height(16.dp))
                     Divider(color = LightBlue.copy(alpha = 0.2f))
                     Spacer(Modifier.height(16.dp))
+
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                        ThreatStat(label = "FBTS Detected", value = "3")
-                        ThreatStat(label = "Safety Score", value = "10")
+                        ThreatStat(
+                            label = "Risk Level",
+                            value = currentResult?.riskLevel?.toString() ?: "-"
+                        )
+                        ThreatStat(
+                            label = "Severity",
+                            value = currentResult?.confidence ?: "-"
+                        )
+                        ThreatStat(
+                            label = "Cells",
+                            value = currentResult?.cellCount?.toString() ?: "-"
+                        )
+                    }
+                }
+            }
+        }
+
+        // 🔥 Detection Details (when threats detected)
+        if (currentResult?.isThreats == true) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            // 🔥 Manual trigger - show immediately without cooldown
+                            showCountermeasuresDialog = true
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = ErrorRed.copy(alpha = 0.1f))
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Filled.Warning,
+                                    contentDescription = "Warning",
+                                    tint = ErrorRed,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "Threat Details",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        color = ErrorRed,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                )
+                            }
+
+                            // Countermeasures button
+                            TextButton(
+                                onClick = {
+                                    // 🔥 Manual trigger - show immediately
+                                    showCountermeasuresDialog = true
+                                }
+                            ) {
+                                Text("Countermeasures →", color = ErrorRed, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        currentResult.detectionReasons.forEach { reason ->
+                            Row(modifier = Modifier.padding(vertical = 4.dp)) {
+                                Text("• ", color = ErrorRed)
+                                Text(reason, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+
+                        if (currentResult.isDowngrade) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "⚠️ Network Downgrade Detected - 2G Connection",
+                                color = ErrorRed,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            "Operators: SIM: ${currentResult.simOperator} | Network: ${currentResult.networkOperator}",
+                            color = LightBlue,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
             }
@@ -291,7 +567,11 @@ fun HomeScreen(
 
         // FBTS Detection Trends
         item {
-            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
+            ) {
                 Column(Modifier.padding(16.dp)) {
                     Text("FBTS Detection Trends", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
                     Text("Number of FBTS", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
@@ -324,7 +604,12 @@ fun HomeScreen(
                             }
                         }
                     }
-                    Text("Time (Last 7 Days)", modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(
+                        "Time (Last 7 Days)",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
+                    )
                 }
             }
         }
@@ -332,9 +617,15 @@ fun HomeScreen(
         // User Feedback
         item {
             Column {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("User Feedback", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
-                    TextButton(onClick = { showAddReviewDialog = true }) { Text("Add Review >", color = Cyan) }
+                    TextButton(onClick = { showAddReviewDialog = true }) {
+                        Text("Add Review >", color = Cyan)
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 if (reviews.isEmpty()) {
@@ -360,7 +651,11 @@ fun HomeScreen(
             title = { Text("Add Review") },
             text = {
                 Column {
-                    OutlinedTextField(value = reviewText, onValueChange = { reviewText = it }, label = { Text("Your review") })
+                    OutlinedTextField(
+                        value = reviewText,
+                        onValueChange = { reviewText = it },
+                        label = { Text("Your review") }
+                    )
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Rating:")
@@ -372,7 +667,8 @@ fun HomeScreen(
             confirmButton = {
                 TextButton(onClick = {
                     if (reviewText.isBlank()) {
-                        Toast.makeText(context, "Please enter review text", Toast.LENGTH_SHORT).show(); return@TextButton
+                        Toast.makeText(context, "Please enter review text", Toast.LENGTH_SHORT).show()
+                        return@TextButton
                     }
                     onAddReview(reviewText, rating) { success, error ->
                         if (!success) Toast.makeText(context, error ?: "Failed to add review", Toast.LENGTH_SHORT).show()
@@ -380,7 +676,9 @@ fun HomeScreen(
                     showAddReviewDialog = false
                 }) { Text("Submit") }
             },
-            dismissButton = { TextButton(onClick = { showAddReviewDialog = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { showAddReviewDialog = false }) { Text("Cancel") }
+            }
         )
     }
 
@@ -389,20 +687,33 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showBatteryWarningDialog = false },
             title = { Text("Enable Background Scanning?") },
-            text = { Text("Active network scanning runs in the background and may consume significant battery. \n\nAre you sure you want to proceed?") },
+            text = {
+                Text("Active network scanning runs in the background and may consume significant battery. \n\nAre you sure you want to proceed?")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showBatteryWarningDialog = false
                         onScanToggled(true)
-                        Toast.makeText(context, "Scanning enabled (UI only)", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Scanning enabled", Toast.LENGTH_SHORT).show()
                     }
                 ) { Text("Enable") }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { showBatteryWarningDialog = false }
-                ) { Text("Cancel") }
+                TextButton(onClick = { showBatteryWarningDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // 🔥 FIXED: Countermeasures Dialog
+    if (showCountermeasuresDialog && currentResult != null) {
+        android.util.Log.d("HomeScreen", "Showing countermeasures dialog")
+        CountermeasuresDialog(
+            detectionResult = currentResult,
+            onDismiss = {
+                android.util.Log.d("HomeScreen", "Countermeasures dialog dismissed")
+                showCountermeasuresDialog = false
+                viewModel.dismissCountermeasures()
             }
         )
     }
@@ -448,7 +759,7 @@ fun AlertsScreen(alerts: List<Alert>) {
                     icon = Icons.Filled.Warning,
                     iconColor = iconColor,
                     title = alert.title,
-                    location = alert.location ?: "",
+                    location = if (alert.operator.isNotEmpty()) "Operator: ${alert.operator}" else alert.location,
                     severity = alert.severity,
                     severityColor = iconColor,
                     severityBgColor = bgColor
@@ -515,42 +826,112 @@ fun MapScreen(alerts: List<Alert>) {
 
 @Composable
 private fun ActualMapContent(alerts: List<Alert>) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val kualaLumpur = LatLng(3.1390, 101.6869)
+
+    var currentLocation by remember { mutableStateOf<LatLng?>(null) }
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(kualaLumpur, 10f)
     }
-    val alertMarkers = remember(alerts) {
-        alerts.mapNotNull { alert ->
+
+    // Check if location permission is granted
+    val hasLocationPermission = remember {
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    // Fetch current location
+    LaunchedEffect(hasLocationPermission) {
+        if (hasLocationPermission) {
+            try {
+                val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
+                val cancellationTokenSource = CancellationTokenSource()
+
+                fusedLocationClient.getCurrentLocation(
+                    Priority.PRIORITY_HIGH_ACCURACY,
+                    cancellationTokenSource.token
+                ).addOnSuccessListener { location ->
+                    location?.let {
+                        val userLocation = LatLng(it.latitude, it.longitude)
+                        currentLocation = userLocation
+                        // Move camera to user's location
+                        scope.launch {
+                            cameraPositionState.animate(
+                                CameraUpdateFactory.newLatLngZoom(userLocation, 14f),
+                                durationMs = 1000
+                            )
+                        }
+                    }
+                }
+            } catch (e: SecurityException) {
+                // Location permission not granted
+                android.util.Log.e("MapScreen", "Location permission error", e)
+            }
+        }
+    }
+
+    // Parse alert locations for heatmap
+    val heatmapData = remember(alerts, currentLocation) {
+        val weightedPoints = mutableListOf<WeightedLatLng>()
+
+        // Add current location as a reference point if available
+        currentLocation?.let {
+            weightedPoints.add(WeightedLatLng(it, 0.5))
+        }
+
+        // Add alerts with weight based on severity
+        alerts.forEach { alert ->
             val parts = alert.location?.split(",")
             if (parts?.size == 2) {
                 try {
                     val lat = parts[0].trim().toDouble()
                     val lng = parts[1].trim().toDouble()
-                    LatLng(lat, lng) to alert
+                    val weight = when (alert.severity) {
+                        "High" -> 10.0
+                        "Medium" -> 5.0
+                        else -> 2.0
+                    }
+                    weightedPoints.add(WeightedLatLng(LatLng(lat, lng), weight))
                 } catch (e: NumberFormatException) {
-                    null
+                    android.util.Log.e("MapScreen", "Error parsing alert location", e)
                 }
-            } else {
-                null
             }
         }
+
+        weightedPoints
     }
 
     GoogleMap(
         modifier = Modifier.fillMaxSize(),
-        cameraPositionState = cameraPositionState
+        cameraPositionState = cameraPositionState,
+        properties = MapProperties(
+            isMyLocationEnabled = hasLocationPermission
+        ),
+        uiSettings = MapUiSettings(
+            myLocationButtonEnabled = true,
+            zoomControlsEnabled = true
+        )
     ) {
-        alertMarkers.forEach { (position, alert) ->
-            Marker(
-                state = MarkerState(position = position),
-                title = alert.title,
-                snippet = "Severity: ${alert.severity}",
-                icon = if (alert.severity == "High") {
-                    BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_RED)
-                } else {
-                    BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ORANGE)
-                }
-            )
+        // Add heatmap overlay
+        if (heatmapData.isNotEmpty()) {
+            MapEffect(heatmapData) { map ->
+                val provider = HeatmapTileProvider.Builder()
+                    .weightedData(heatmapData)
+                    .radius(50) // Radius of influence for each point
+                    .opacity(0.7) // Transparency of the heatmap
+                    .build()
+
+                map.addTileOverlay(
+                    TileOverlayOptions().tileProvider(provider)
+                )
+            }
         }
     }
 }
@@ -560,6 +941,8 @@ private fun ActualMapContent(alerts: List<Alert>) {
 @Composable
 fun HistoryScreen(history: List<DetectionEvent>) {
     var showDatePicker by remember { mutableStateOf(false) }
+    var showExportMenu by remember { mutableStateOf(false) }
+    var selectedExportFormat by remember { mutableStateOf("PDF") }
     val dateRangePickerState = rememberDateRangePickerState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -571,12 +954,41 @@ fun HistoryScreen(history: List<DetectionEvent>) {
                 title = { },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
                 actions = {
-                    IconButton(onClick = { showDatePicker = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = "Export History",
-                            tint = LightBlue
-                        )
+                    Box {
+                        IconButton(onClick = { showExportMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Export History",
+                                tint = LightBlue
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showExportMenu,
+                            onDismissRequest = { showExportMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Export as PDF") },
+                                onClick = {
+                                    selectedExportFormat = "PDF"
+                                    showExportMenu = false
+                                    showDatePicker = true
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Share, contentDescription = "PDF")
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Export as TXT") },
+                                onClick = {
+                                    selectedExportFormat = "TXT"
+                                    showExportMenu = false
+                                    showDatePicker = true
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Filled.Share, contentDescription = "TXT")
+                                }
+                            )
+                        }
                     }
                 }
             )
@@ -635,9 +1047,15 @@ fun HistoryScreen(history: List<DetectionEvent>) {
                         val endDate = dateRangePickerState.selectedEndDateMillis
                         if (startDate != null && endDate != null) {
                             scope.launch {
-                                val file = viewModel.exportHistoryToTxt(startDate, endDate)
+                                val file = if (selectedExportFormat == "PDF") {
+                                    viewModel.exportHistoryToPdf(startDate, endDate)
+                                } else {
+                                    viewModel.exportHistoryToTxt(startDate, endDate)
+                                }
+
                                 if (file != null) {
                                     shareFile(context, file)
+                                    Toast.makeText(context, "Exported as $selectedExportFormat", Toast.LENGTH_SHORT).show()
                                 } else {
                                     Toast.makeText(context, "No history found for this period", Toast.LENGTH_SHORT).show()
                                 }
@@ -648,7 +1066,7 @@ fun HistoryScreen(history: List<DetectionEvent>) {
                     },
                     enabled = dateRangePickerState.selectedEndDateMillis != null
                 ) {
-                    Text("Export")
+                    Text("Export as $selectedExportFormat")
                 }
             },
             dismissButton = {
@@ -786,8 +1204,16 @@ private fun shareFile(context: Context, file: File) {
             "${BuildConfig.APPLICATION_ID}.provider",
             file
         )
+
+        // Detect MIME type based on file extension
+        val mimeType = when (file.extension.lowercase()) {
+            "pdf" -> "application/pdf"
+            "txt" -> "text/plain"
+            else -> "application/octet-stream"
+        }
+
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, "CellShield History Export")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -803,7 +1229,7 @@ private fun shareFile(context: Context, file: File) {
  * A custom modifier that hides a composable by laying it out with zero size
  * when `isVisible` is false. This keeps the composable "alive" in the composition.
  */
-fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
+/**fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         if (isVisible) {
@@ -816,4 +1242,4 @@ fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
             layout(0, 0) {}
         }
     }
-)
+)*/

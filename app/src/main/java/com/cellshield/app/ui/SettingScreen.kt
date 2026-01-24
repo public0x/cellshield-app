@@ -155,8 +155,10 @@ fun SettingsScreen(navController: NavController) {
                 val alertMessage = "A potential FBTS has been detected nearby."
                 val newAlert = Alert(
                     id = "",
+                    userId = AuthManager.getCurrentUserId() ?: "anonymous",
                     title = alertTitle,
                     location = "3.0160, 101.7110",
+                    operator = "Test Operator",
                     severity = "High",
                     timestamp = System.currentTimeMillis()
                 )
