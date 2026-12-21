@@ -72,8 +72,8 @@ class BTSDetector(private val context: Context) {
                 suspiciousCells = enhancedResult.suspiciousCells.toList(),
                 detectionReasons = enhancedResult.detectionReasons,
                 isDowngrade = enhancedResult.isDowngrade,
-                cellCount = cellInfoList?.size ?: 0,
-                registeredCellCount = cellInfoList?.count { it.isRegistered } ?: 0,
+                cellCount = enhancedResult.observedCellCount,
+                registeredCellCount = enhancedResult.registeredCellCount,
                 alertCount = alertCount,
                 simOperator = simOperator,
                 networkOperator = networkOperator,
@@ -157,6 +157,9 @@ class BTSDetector(private val context: Context) {
         // Track only supported records with usable identities. Android can
         // include unavailable/sentinel records in allCellInfo; counting those
         // would make ordinary API omissions look like radio-environment churn.
+        result.observedCellCount = observations.size
+        result.registeredCellCount = observations.count { it.isRegistered }
+
         cellHistory.add(CellEvent(now, observations.size, 0))
         cellHistory.removeAll { now - it.timestamp > 30_000L }
 
@@ -307,6 +310,8 @@ data class CellDetail(
 
 internal data class EnhancedDetectionResult(
     var riskLevel: Int = 0,
+    var observedCellCount: Int = 0,
+    var registeredCellCount: Int = 0,
     var isDowngrade: Boolean = false,
     val suspiciousCells: MutableSet<String> = mutableSetOf(),
     val detectionReasons: MutableList<String> = mutableListOf()
