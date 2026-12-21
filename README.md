@@ -50,7 +50,10 @@ cd cellshield-app
 git switch feature/offline-first-no-auth
 ./gradlew.bat testDebugUnitTest
 ./gradlew.bat assembleDebug
+./gradlew.bat assembleRelease
 ```
+
+The release variant is unsigned unless a release signing configuration is supplied outside the repository. Never commit a signing keystore or its passwords.
 
 On macOS/Linux:
 
