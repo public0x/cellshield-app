@@ -16,7 +16,6 @@ import com.cellshield.app.btsdetection.DetectionResult
 import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
-import com.cellshield.app.data.Review
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -117,9 +116,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     private val _mapAlerts = MutableStateFlow<List<Alert>>(emptyList())
     val mapAlerts: StateFlow<List<Alert>> = _mapAlerts
 
-    // --- Reviews (Firestore) ---
-    private val _reviews = MutableStateFlow<List<Review>>(emptyList())
-    val reviews: StateFlow<List<Review>> = _reviews
 
     init {
         // Local-only mode: cloud alerts, community heatmap data and remote reviews are disabled.
