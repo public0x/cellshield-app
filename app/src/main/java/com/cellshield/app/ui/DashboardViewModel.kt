@@ -17,8 +17,6 @@ import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
 import com.cellshield.app.data.Review
-import com.cellshield.app.data.ReviewRepository
-import com.google.firebase.firestore.Query
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +30,6 @@ import android.graphics.pdf.PdfDocument
 import android.graphics.Paint
 import android.graphics.Typeface
 import java.io.FileOutputStream
-import java.util.Calendar
 
 class DashboardViewModel(private val application: Application) : ViewModel() {
 
@@ -125,11 +122,8 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     val reviews: StateFlow<List<Review>> = _reviews
 
     init {
-        listenForAlerts()
-        listenForMapAlerts()
-        listenForReviews()
-
-        // 🔥 Listen for detection results from background service
+        // Local-only mode: cloud alerts, community heatmap data and remote reviews are disabled.
+        // Detection results continue to arrive from the on-device service.
         listenToDetectionResults()
     }
 
@@ -408,55 +402,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                 e.printStackTrace()
                 return@withContext null
             }
-        }
-    }
-
-    private fun listenForAlerts() {
-        val currentUserId = com.cellshield.app.auth.AuthManager.getCurrentUserId() ?: "anonymous"
-
-        com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("alerts")
-            .orderBy("timestamp", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) { return@addSnapshotListener }
-
-                if (snapshot != null && !snapshot.isEmpty) {
-                    val allAlerts = snapshot.toObjects(Alert::class.java)
-
-                    // Calculate today's start time (midnight)
-                    val todayStart = Calendar.getInstance().apply {
-                        set(Calendar.HOUR_OF_DAY, 0)
-                        set(Calendar.MINUTE, 0)
-                        set(Calendar.SECOND, 0)
-                        set(Calendar.MILLISECOND, 0)
-                    }.timeInMillis
-
-                    // Filter to show only current user's alerts from today
-                    val myTodayAlerts = allAlerts.filter { alert ->
-                        alert.userId == currentUserId && alert.timestamp >= todayStart
-                    }
-
-                    _alerts.value = myTodayAlerts
-                }
-            }
-    }
-
-    private fun listenForMapAlerts() {
-        com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("alerts")
-            .orderBy("timestamp", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) { return@addSnapshotListener }
-
-                if (snapshot != null && !snapshot.isEmpty) {
-                    // All users' alerts for community heatmap
-                    val allAlerts = snapshot.toObjects(Alert::class.java)
-                    _mapAlerts.value = allAlerts
-                }
-            }
-    }
-
-    private fun listenForReviews() {
-        ReviewRepository.listenForReviews { list ->
-            _reviews.value = list
         }
     }
 
