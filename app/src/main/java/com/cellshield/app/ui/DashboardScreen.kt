@@ -95,7 +95,7 @@ fun DashboardScreen(
     var showPermissionsDialog by remember { mutableStateOf(false) }
     val permissionsState = rememberBTSPermissionsState { granted: Boolean ->
         if (granted) {
-            Toast.makeText(context, "Permissions granted. You can now start scanning.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Permissions granted. Tap Network Scanning again to continue.", Toast.LENGTH_SHORT).show()
         } else {
             // Check specifically what was denied
             val notificationsDenied = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
