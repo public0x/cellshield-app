@@ -103,31 +103,35 @@ class BTSDetectionService : Service() {
     /**
      * Start continuous BTS detection in background
      */
-    private fun hasScanPermissions(): Boolean {
-        val hasLocationPermission =
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-        val hasPhoneStatePermission =
-            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
-
-        return hasLocationPermission && hasPhoneStatePermission
-    }
+    private fun hasPhoneStatePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
 
     /**
      * Start continuous BTS detection in the foreground service.
      * Returns false when Android prerequisites are no longer satisfied.
      */
     private fun startDetection(startId: Int): Boolean {
-        if (isServiceRunning) {
-            android.util.Log.d("BTSDetectionService", "Service already running")
-            return true
-        }
-
-        if (!hasScanPermissions()) {
-            android.util.Log.w("BTSDetectionService", "Required scan permissions are missing; refusing to resume")
-            stopSelf(startId)
-            return false
+        when (
+            ScanStartPolicy.evaluate(
+                isRunning = isServiceRunning,
+                hasLocationPermission = hasLocationPermission(),
+                hasPhoneStatePermission = hasPhoneStatePermission()
+            )
+        ) {
+            ScanStartDecision.ALREADY_RUNNING -> {
+                android.util.Log.d("BTSDetectionService", "Service already running")
+                return true
+            }
+            ScanStartDecision.MISSING_PERMISSIONS -> {
+                android.util.Log.w("BTSDetectionService", "Required scan permissions are missing; refusing to resume")
+                stopSelf(startId)
+                return false
+            }
+            ScanStartDecision.START -> Unit
         }
 
         detectionCount = 0
