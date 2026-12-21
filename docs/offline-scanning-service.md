@@ -56,6 +56,13 @@ A scan count is the number of scan attempts completed by CellShield; it is not
 the number of towers, unique cells, or confirmed threats. Public Android
 telephony observations do not independently prove a fake base station.
 
+When the heuristic score is non-zero, the service stores a local
+"Network anomaly indicators observed" history event no more than once every
+five minutes. The event contains the indicator score and short reason list;
+it does not identify a suspicious cell, trigger a threat notification, or
+claim that a fake base station was detected. The five-minute limit is per
+service session, not a guarantee of a complete event log.
+
 The 2G-with-LTE/5G indicator is counted only when Android reports a valid
 serving-network operator and at least one visible LTE/NR cell with the same
 operator identity. A visible higher-generation cell from another operator, or
