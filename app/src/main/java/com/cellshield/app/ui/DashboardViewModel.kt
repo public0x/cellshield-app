@@ -72,6 +72,11 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
                 // Update current result for UI
                 _currentDetectionResult.value = result
+                if (result.errorMessage != null &&
+                    !com.cellshield.app.service.BTSDetectionService.isRunning()
+                ) {
+                    _isScanning.value = false
+                }
 
                 // Update status
                 _detectionStatus.value = when {
