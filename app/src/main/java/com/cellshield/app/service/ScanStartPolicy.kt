@@ -16,8 +16,8 @@ internal object ScanStartPolicy {
         hasLocationPermission: Boolean,
         hasPhoneStatePermission: Boolean
     ): ScanStartDecision = when {
-        isRunning -> ScanStartDecision.ALREADY_RUNNING
         !hasLocationPermission || !hasPhoneStatePermission -> ScanStartDecision.MISSING_PERMISSIONS
+        isRunning -> ScanStartDecision.ALREADY_RUNNING
         else -> ScanStartDecision.START
     }
 }
