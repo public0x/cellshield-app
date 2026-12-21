@@ -34,7 +34,7 @@ internal object DetectionScenarioFixtures {
                 listOf(cell("1005", "LTE"), cell("1006", "NR"), cell("1007", "WCDMA")), listOf(3, 3, 3)), 0),
         Scenario("active_2g_with_lte_visible",
             DetectionObservation("50212", "50212", true,
-                listOf(cell("a", "LTE"), cell("1008", "GSM")), listOf(2, 2, 2)), 1),
+                listOf(cell("1010", "LTE"), cell("1008", "GSM")), listOf(2, 2, 2)), 1),
         Scenario("rapid_visible_cell_count_change",
             DetectionObservation("50212", "50212", false,
                 listOf(cell("1009")), listOf(1, 5, 1)), 1),
