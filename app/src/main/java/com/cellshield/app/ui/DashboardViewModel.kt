@@ -188,7 +188,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                         appendLine("Details: ${event.details}")
                         event.towerId?.let { appendLine("Tower ID: $it") }
                         event.signalStrength?.let { appendLine("Signal: $it dBm") }
-                        event.location?.let { appendLine("Location: $it") }
                         appendLine("--------------------")
                     }
                 }
@@ -318,12 +317,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                     // Signal Strength
                     event.signalStrength?.let {
                         canvas.drawText("Signal: $it dBm", margin.toFloat(), yPosition, bodyPaint)
-                        yPosition += 15f
-                    }
-
-                    // Location
-                    event.location?.let {
-                        canvas.drawText("Location: $it", margin.toFloat(), yPosition, bodyPaint)
                         yPosition += 15f
                     }
 
