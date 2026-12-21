@@ -39,7 +39,7 @@ class BTSNotificationManager(private val context: Context) {
             // High priority channel for critical threats
             val highChannel = NotificationChannel(
                 CHANNEL_ID_HIGH,
-                "Critical Threats",
+                "High-priority Network Findings",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Alerts reserved for independently validated security findings"
@@ -51,7 +51,7 @@ class BTSNotificationManager(private val context: Context) {
             // Medium priority channel for moderate threats
             val mediumChannel = NotificationChannel(
                 CHANNEL_ID_MEDIUM,
-                "Moderate Threats",
+                "Network Findings for Review",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "Alerts for network findings that need review"
@@ -173,7 +173,7 @@ class BTSNotificationManager(private val context: Context) {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_MEDIUM)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("⚠️ Suspicious Network Activity")
+            .setContentTitle("Network anomaly requires review")
             .setContentText("Network anomaly requires review. This is not confirmation of a fake base station.")
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText(buildNotificationText(result)))
