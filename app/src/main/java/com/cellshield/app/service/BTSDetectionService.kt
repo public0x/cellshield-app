@@ -7,6 +7,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -28,11 +31,13 @@ class BTSDetectionService : Service() {
     companion object {
         private const val CHANNEL_ID = "bts_detection_service"
         private const val NOTIFICATION_ID = 1000
+        private const val SESSION_PREFERENCES = "cellshield_scan_session"
+        private const val KEY_ACTIVE_SESSION_STARTED_AT = "active_session_started_at"
 
         const val ACTION_START = "ACTION_START"
         const val ACTION_STOP = "ACTION_STOP"
 
-        private const val SCAN_INTERVAL_MS = 3000L // 3 seconds
+        private const val SCAN_INTERVAL_MS = 10_000L // Avoid aggressive polling and reduce battery/API pressure
 
         // Service state
         @Volatile
@@ -47,6 +52,7 @@ class BTSDetectionService : Service() {
     private lateinit var historyDao: com.cellshield.app.data.HistoryDao
 
     private var serviceJob: Job? = null
+    private var sessionStartJob: Deferred<Boolean>? = null
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private var detectionCount = 0
@@ -72,10 +78,26 @@ class BTSDetectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startDetection()
-            ACTION_STOP -> stopDetection()
+            ACTION_START -> {
+                if (!startDetection(startId)) return START_NOT_STICKY
+            }
+            ACTION_STOP -> {
+                stopDetection()
+                return START_NOT_STICKY
+            }
+            null -> {
+                // START_STICKY may recreate this service with a null intent.
+                // Resume only when the permissions and foreground-service
+                // prerequisites are still satisfied.
+                android.util.Log.w("BTSDetectionService", "Service recreated by system; attempting to resume scanning")
+                if (!startDetection(startId)) return START_NOT_STICKY
+            }
+            else -> {
+                android.util.Log.w("BTSDetectionService", "Ignoring unknown service action: ${intent.action}")
+                return if (isServiceRunning) START_STICKY else START_NOT_STICKY
+            }
         }
-        return START_STICKY // Restart service if killed
+        return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -83,35 +105,121 @@ class BTSDetectionService : Service() {
     /**
      * Start continuous BTS detection in background
      */
-    private fun startDetection() {
-        if (isServiceRunning) {
-            android.util.Log.d("BTSDetectionService", "Service already running")
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasPhoneStatePermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+
+    private fun persistActiveSessionMarker(startedAt: Long): Boolean =
+        getSharedPreferences(SESSION_PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_ACTIVE_SESSION_STARTED_AT, startedAt)
+            .commit()
+
+    private fun clearActiveSessionMarker(expectedStartedAt: Long) {
+        val preferences = getSharedPreferences(SESSION_PREFERENCES, Context.MODE_PRIVATE)
+        if (preferences.getLong(KEY_ACTIVE_SESSION_STARTED_AT, 0L) != expectedStartedAt) {
             return
         }
+        if (!preferences.edit().remove(KEY_ACTIVE_SESSION_STARTED_AT).commit()) {
+            android.util.Log.e("BTSDetectionService", "Could not clear the persisted active-session marker")
+        }
+    }
 
-        isServiceRunning = true
+    /**
+     * Start continuous BTS detection in the foreground service.
+     * Returns false when Android prerequisites are no longer satisfied.
+     */
+    private fun startDetection(startId: Int): Boolean {
+        when (
+            ScanStartPolicy.evaluate(
+                isRunning = isServiceRunning,
+                hasLocationPermission = hasLocationPermission(),
+                hasPhoneStatePermission = hasPhoneStatePermission()
+            )
+        ) {
+            ScanStartDecision.ALREADY_RUNNING -> {
+                android.util.Log.d("BTSDetectionService", "Service already running")
+                return true
+            }
+            ScanStartDecision.MISSING_PERMISSIONS -> {
+                android.util.Log.w("BTSDetectionService", "Required scan permissions are missing; refusing to resume")
+                stopSelf(startId)
+                return false
+            }
+            ScanStartDecision.START -> Unit
+        }
+
         detectionCount = 0
         threatCount = 0
         anomalyScanCount = 0
         highestObservedRisk = 0
-        sessionStartedAt = System.currentTimeMillis()
-        sessionSummarySaved = false
-        android.util.Log.d("BTSDetectionService", "Starting detection service")
+        sessionStartedAt = 0L
+        sessionSummarySaved = true
 
-        // Start as foreground service
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                createForegroundNotification(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, createForegroundNotification())
+        android.util.Log.d("BTSDetectionService", "Promoting service to foreground")
+
+        // A sticky restart can occur after permissions or OS execution
+        // conditions have changed. Never report an active scan unless the
+        // foreground transition actually succeeds.
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    createForegroundNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, createForegroundNotification())
+            }
+        } catch (error: RuntimeException) {
+            android.util.Log.e("BTSDetectionService", "Unable to enter foreground mode; scanning will not start", error)
+            isServiceRunning = false
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf(startId)
+            return false
         }
 
-        // Record the beginning of this local scanning session.
-        serviceScope.launch(Dispatchers.IO) {
-            runCatching {
+        sessionStartedAt = System.currentTimeMillis()
+        sessionSummarySaved = false
+        isServiceRunning = true
+        android.util.Log.d("BTSDetectionService", "Foreground promotion succeeded; starting scan session")
+
+        // Recover a session left open by abrupt process death before replacing
+        // its marker with the new session. The scan loop waits for this sequence.
+        val previousSessionStartedAt = getSharedPreferences(
+            SESSION_PREFERENCES,
+            Context.MODE_PRIVATE
+        ).getLong(KEY_ACTIVE_SESSION_STARTED_AT, 0L)
+        val currentSessionStartedAt = sessionStartedAt
+
+        sessionStartJob = serviceScope.async(Dispatchers.IO) {
+            if (previousSessionStartedAt > 0L) {
+                val recovered = runCatching {
+                    historyDao.insertEvent(
+                        DetectionEvent(
+                            title = "Scan session interrupted",
+                            details = "A previous scan session started at $previousSessionStartedAt and ended without a recorded normal stop. Final counters are unavailable because the process ended before teardown could be persisted.",
+                            timestamp = System.currentTimeMillis(),
+                            severity = "Info"
+                        )
+                    )
+                }.onFailure { error ->
+                    android.util.Log.e("BTSDetectionService", "Could not recover the previous session record", error)
+                }.isSuccess
+
+                if (!recovered) return@async false
+                clearActiveSessionMarker(previousSessionStartedAt)
+            }
+
+            if (!persistActiveSessionMarker(currentSessionStartedAt)) {
+                android.util.Log.e("BTSDetectionService", "Could not persist the active-session marker")
+                return@async false
+            }
+
+            val startSaved = runCatching {
                 historyDao.insertEvent(
                     DetectionEvent(
                         title = "Scan session started",
@@ -121,21 +229,49 @@ class BTSDetectionService : Service() {
                 )
             }.onFailure { error ->
                 android.util.Log.e("BTSDetectionService", "Could not save session start", error)
+            }.isSuccess
+
+            if (!startSaved) {
+                clearActiveSessionMarker(currentSessionStartedAt)
             }
+            startSaved
         }
 
-        // Start detection loop
         serviceJob = serviceScope.launch {
+            val sessionReady = try {
+                sessionStartJob?.await() == true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                android.util.Log.e("BTSDetectionService", "Session initialization failed", error)
+                false
+            }
+            if (!sessionReady) {
+                android.util.Log.e("BTSDetectionService", "Session persistence could not be initialized; stopping without scanning")
+                isServiceRunning = false
+                sessionStartedAt = 0L
+                sessionSummarySaved = true
+                withContext(Dispatchers.Main) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return@launch
+            }
+
             while (isActive && isServiceRunning) {
                 try {
                     performDetection()
                     delay(SCAN_INTERVAL_MS)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     android.util.Log.e("BTSDetectionService", "Detection error", e)
                     delay(SCAN_INTERVAL_MS)
                 }
             }
         }
+
+        return true
     }
 
     /**
@@ -145,25 +281,42 @@ class BTSDetectionService : Service() {
         android.util.Log.d("BTSDetectionService", "Stopping detection service")
 
         isServiceRunning = false
-        serviceJob?.cancel()
+        val pendingScanJob = serviceJob
+        pendingScanJob?.cancel()
         serviceJob = null
 
         if (sessionStartedAt > 0L && !sessionSummarySaved) {
             sessionSummarySaved = true
             val endedAt = System.currentTimeMillis()
             val durationSeconds = ((endedAt - sessionStartedAt).coerceAtLeast(0L)) / 1000L
+            val pendingStartRecord = sessionStartJob
             serviceScope.launch(Dispatchers.IO) {
-                runCatching {
-                    historyDao.insertEvent(
-                        DetectionEvent(
-                            title = "Scan session summary",
-                            details = "Duration: ${durationSeconds}s | Completed scans: $detectionCount | Scans with anomaly indicators: $anomalyScanCount | Threat events: $threatCount | Highest observed risk score: $highestObservedRisk. Anomaly indicators are not proof of a fake base station.",
-                            timestamp = endedAt,
-                            severity = "Info"
+                // Wait for any in-flight scan to finish before taking the final
+                // counters, then preserve start-before-summary history ordering.
+                pendingScanJob?.join()
+                val sessionInitialized = runCatching {
+                    pendingStartRecord?.await() == true
+                }.getOrDefault(false)
+                if (sessionInitialized) {
+                    val finalDetectionCount = detectionCount
+                    val finalAnomalyScanCount = anomalyScanCount
+                    val finalThreatCount = threatCount
+                    val finalHighestRisk = highestObservedRisk
+                    val summarySaved = runCatching {
+                        historyDao.insertEvent(
+                            DetectionEvent(
+                                title = "Scan session summary",
+                                details = "Duration: ${durationSeconds}s | Completed scans: $finalDetectionCount | Scans with anomaly indicators: $finalAnomalyScanCount | Threat events: $finalThreatCount | Highest observed risk score: $finalHighestRisk. Anomaly indicators are not proof of a fake base station.",
+                                timestamp = endedAt,
+                                severity = "Info"
+                            )
                         )
-                    )
-                }.onFailure { error ->
-                    android.util.Log.e("BTSDetectionService", "Could not save session summary", error)
+                    }.onFailure { error ->
+                        android.util.Log.e("BTSDetectionService", "Could not save session summary", error)
+                    }.isSuccess
+                    if (summarySaved) clearActiveSessionMarker(sessionStartedAt)
+                } else {
+                    android.util.Log.w("BTSDetectionService", "Skipping session summary because session initialization did not complete")
                 }
                 withContext(Dispatchers.Main) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -207,7 +360,12 @@ class BTSDetectionService : Service() {
                 )
 
             } catch (e: SecurityException) {
-                android.util.Log.e("BTSDetectionService", "Permission denied", e)
+                android.util.Log.e("BTSDetectionService", "A required permission was revoked; stopping the scan session", e)
+                withContext(Dispatchers.Main) {
+                    stopDetection()
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("BTSDetectionService", "Detection failed", e)
             }
@@ -367,33 +525,45 @@ class BTSDetectionService : Service() {
         // Best-effort recovery for service teardown paths that did not pass through
         // ACTION_STOP. Android can still kill the process without calling onDestroy,
         // so this is a fallback rather than a crash-proof persistence guarantee.
+        isServiceRunning = false
+        val pendingScanJob = serviceJob
+        pendingScanJob?.cancel()
+        serviceJob = null
+
         if (sessionStartedAt > 0L && !sessionSummarySaved) {
             sessionSummarySaved = true
             val endedAt = System.currentTimeMillis()
             val durationSeconds = ((endedAt - sessionStartedAt).coerceAtLeast(0L)) / 1000L
-            val scans = detectionCount
-            val anomalyScans = anomalyScanCount
-            val threats = threatCount
-            val highestRisk = highestObservedRisk
-
+            val pendingStartRecord = sessionStartJob
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                runCatching {
-                    historyDao.insertEvent(
-                        DetectionEvent(
-                            title = "Scan session ended unexpectedly",
-                            details = "Duration: ${durationSeconds}s | Completed scans: $scans | Scans with anomaly indicators: $anomalyScans | Threat events: $threats | Highest observed risk score: $highestRisk. The service ended without a normal stop request. Anomaly indicators are not proof of a fake base station.",
-                            timestamp = endedAt,
-                            severity = "Info"
+                // Best effort: wait for the in-flight scan and start record before
+                // taking counters and recording the unexpected end.
+                pendingScanJob?.join()
+                val sessionInitialized = runCatching {
+                    pendingStartRecord?.await() == true
+                }.getOrDefault(false)
+                if (sessionInitialized) {
+                    val scans = detectionCount
+                    val anomalyScans = anomalyScanCount
+                    val threats = threatCount
+                    val highestRisk = highestObservedRisk
+                    val summarySaved = runCatching {
+                        historyDao.insertEvent(
+                            DetectionEvent(
+                                title = "Scan session ended unexpectedly",
+                                details = "Duration: ${durationSeconds}s | Completed scans: $scans | Scans with anomaly indicators: $anomalyScans | Threat events: $threats | Highest observed risk score: $highestRisk. The service ended without a normal stop request. Anomaly indicators are not proof of a fake base station.",
+                                timestamp = endedAt,
+                                severity = "Info"
+                            )
                         )
-                    )
-                }.onFailure { error ->
-                    android.util.Log.e("BTSDetectionService", "Could not save teardown summary", error)
+                    }.onFailure { error ->
+                        android.util.Log.e("BTSDetectionService", "Could not save teardown summary", error)
+                    }.isSuccess
+                    if (summarySaved) clearActiveSessionMarker(sessionStartedAt)
                 }
             }
         }
 
-        isServiceRunning = false
-        serviceJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
         android.util.Log.d("BTSDetectionService", "Service destroyed")

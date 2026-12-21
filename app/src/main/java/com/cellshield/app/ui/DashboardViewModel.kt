@@ -174,7 +174,8 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
             android.util.Log.d("DashboardViewModel", "Background service start command sent")
         } catch (e: Exception) {
             android.util.Log.e("DashboardViewModel", "Error starting service", e)
-            _detectionStatus.value = "Error: ${e.message}"
+            _isScanning.value = false
+            _detectionStatus.value = "Unable to start scanning: ${e.message ?: "Unknown error"}"
         }
     }
 

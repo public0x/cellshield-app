@@ -197,11 +197,14 @@ class BTSDetector(private val context: Context) {
     private fun parseCellDetails(cellInfoList: List<CellInfo>?): List<CellDetail> {
         if (cellInfoList == null) return emptyList()
 
-        return cellInfoList.mapIndexed { index, cellInfo ->
+        return cellInfoList.mapIndexedNotNull { index, cellInfo ->
             try {
                 when (cellInfo) {
                     is CellInfoLte -> {
                         val identity = cellInfo.cellIdentity
+                        if (!DetectionHeuristics.isUsableCellIdentity("LTE", identity.ci.toString())) {
+                            return@mapIndexedNotNull null
+                        }
                         val signal = cellInfo.cellSignalStrength
                         CellDetail(
                             index = index + 1,
@@ -217,6 +220,9 @@ class BTSDetector(private val context: Context) {
                     is CellInfoNr -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             val identity = cellInfo.cellIdentity as? CellIdentityNr
+                            if (identity == null || !DetectionHeuristics.isUsableCellIdentity("NR", identity.nci.toString())) {
+                                return@mapIndexedNotNull null
+                            }
                             val signal = cellInfo.cellSignalStrength as? CellSignalStrengthNr
                             CellDetail(
                                 index = index + 1,
@@ -234,6 +240,9 @@ class BTSDetector(private val context: Context) {
                     }
                     is CellInfoGsm -> {
                         val identity = cellInfo.cellIdentity
+                        if (!DetectionHeuristics.isUsableCellIdentity("GSM", identity.cid.toString())) {
+                            return@mapIndexedNotNull null
+                        }
                         val signal = cellInfo.cellSignalStrength
                         CellDetail(
                             index = index + 1,
@@ -248,6 +257,9 @@ class BTSDetector(private val context: Context) {
                     }
                     is CellInfoWcdma -> {
                         val identity = cellInfo.cellIdentity
+                        if (!DetectionHeuristics.isUsableCellIdentity("WCDMA", identity.cid.toString())) {
+                            return@mapIndexedNotNull null
+                        }
                         val signal = cellInfo.cellSignalStrength
                         CellDetail(
                             index = index + 1,
@@ -260,10 +272,11 @@ class BTSDetector(private val context: Context) {
                             additionalInfo = "LAC: ${identity.lac}"
                         )
                     }
-                    else -> CellDetail(index + 1, "Unknown", cellInfo.isRegistered)
+                    else -> null
                 }
             } catch (e: Exception) {
-                CellDetail(index + 1, "Error", false, errorMessage = e.message)
+                android.util.Log.w("BTSDetector", "Could not parse cell detail at index $index", e)
+                null
             }
         }
     }
