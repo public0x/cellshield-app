@@ -114,6 +114,17 @@ class BTSDetectionService : Service() {
     private fun hasPhoneStatePermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
 
+    private fun publishServiceError(message: String) {
+        com.cellshield.app.btsdetection.DetectionBroadcaster.broadcastResult(
+            com.cellshield.app.btsdetection.DetectionResult(
+                isThreats = false,
+                riskLevel = 0,
+                confidence = "ERROR",
+                errorMessage = message
+            )
+        )
+    }
+
     private fun persistActiveSessionMarker(startedAt: Long): Boolean =
         getSharedPreferences(SESSION_PREFERENCES, Context.MODE_PRIVATE)
             .edit()
@@ -148,6 +159,7 @@ class BTSDetectionService : Service() {
             }
             ScanStartDecision.MISSING_PERMISSIONS -> {
                 android.util.Log.w("BTSDetectionService", "Required scan permissions are missing; refusing to resume")
+                publishServiceError("Location and phone-state permissions are required to start monitoring.")
                 stopSelf(startId)
                 return false
             }
@@ -179,6 +191,7 @@ class BTSDetectionService : Service() {
             }
         } catch (error: RuntimeException) {
             android.util.Log.e("BTSDetectionService", "Unable to enter foreground mode; scanning will not start", error)
+            publishServiceError("Android could not start the foreground scanning service: ${error.message ?: "unknown system error"}")
             isServiceRunning = false
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf(startId)
@@ -251,6 +264,7 @@ class BTSDetectionService : Service() {
             }
             if (!sessionReady) {
                 android.util.Log.e("BTSDetectionService", "Session persistence could not be initialized; stopping without scanning")
+                publishServiceError("CellShield could not save the scan session locally, so monitoring was not started.")
                 isServiceRunning = false
                 sessionStartedAt = 0L
                 sessionSummarySaved = true
@@ -370,6 +384,7 @@ class BTSDetectionService : Service() {
 
             } catch (e: SecurityException) {
                 android.util.Log.e("BTSDetectionService", "A required permission was revoked; stopping the scan session", e)
+                publishServiceError("A required permission was revoked. Monitoring has stopped.")
                 withContext(Dispatchers.Main) {
                     stopDetection()
                 }
