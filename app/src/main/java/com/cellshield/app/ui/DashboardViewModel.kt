@@ -11,7 +11,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.cellshield.app.MainApplication
 import com.cellshield.app.btsdetection.DetectionResult
-import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,13 +44,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     // ============ EXISTING FLOWS ============
     val historyEvents = historyDao.getAllEvents()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val detectionTrends = historyDao.getDetectionTrends()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<DailyTrend>())
-
-    val latestEvent = historyDao.getLatestEvent()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
 
     init {
         // The foreground service owns scanning across Activity/ViewModel recreation.
