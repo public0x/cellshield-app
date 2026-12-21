@@ -23,8 +23,8 @@ data class DetectionEvent(
     val severity: String,
     // --- NEW FIELDS ---
     val towerId: String? = null,
-    val signalStrength: Int? = null, // e.g., in dBm
-    val location: String? = null // e.g., "Lat/Lng: 5.4, 100.3"
+    val signalStrength: Int? = null,
+    val location: String? = null // Legacy schema field; current scanner leaves it null.
 )
 
 // --- DAO (Data Access Object) ---
