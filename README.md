@@ -2,65 +2,81 @@
 
 **Proactive Detection and Mitigation of Fake Base Stations in Cellular Networks**
 
-CellShield is an Android research prototype for observing cellular-network information exposed by Android and presenting conservative anomaly indicators. It is designed to work without an account or a backend: observations and scan history are processed on the device.
+CellShield is an Android research prototype for observing cellular-network information exposed by Android and presenting conservative anomaly indicators. It is designed to work offline without an account or a remote backend. Cellular observations and scan history are processed and stored on the device.
 
-> **Research status:** CellShield is not a validated fake-base-station detector. Android's public telephony APIs expose incomplete information and cannot, by themselves, prove that a base station is fake. The current scoring rules are weak indicators for research and interface validation only.
+> [!IMPORTANT]
+> **Research prototype — not a validated fake-base-station detector.** Android's public telephony APIs expose incomplete information and cannot, by themselves, establish that a base station is fake. CellShield's current heuristic indicators are intended for research, development and interface validation only. Do not rely on this app as a personal safety or network-security guarantee.
 
-## What the app currently does
+## Current capabilities
 
 - Reads available GSM, WCDMA, LTE and NR cell information through Android telephony APIs.
-- Filters stale cell records older than 60 seconds, unsupported technologies, malformed identities and unavailable signal values before scoring.
-- Uses conservative heuristic rules with a capped indicator score of 0–2.
-- Counts the 2G/LTE/NR coexistence indicator only when the visible higher-generation cell reports the same serving-network PLMN.
-- Runs periodic observations through a user-started foreground service with an ongoing notification.
+- Filters stale observations (older than 60 seconds), unsupported technologies, malformed identities and unavailable signal values before assessment.
+- Applies conservative heuristic rules and displays a capped indicator score from 0 to 2.
+- Runs user-started periodic observations through a foreground service with an ongoing notification.
 - Stores scan-session events and rate-limited anomaly observations in a local Room database.
+- Displays available serving-network and cell information.
 - Exports selected history ranges as PDF or plain text.
-- Shows visible cell details, serving-network information, and user-controlled response guidance.
-- Requires no account and has no application INTERNET permission. Android app-data backup is disabled.
+- Provides user-controlled response guidance that opens relevant Android settings.
+- Requires no account and does not request the Android Internet permission.
 
-## What it does not claim to do
+## Important limitations
 
-The current prototype does **not**:
+CellShield currently does **not**:
 
 - Confirm that a cell or base station is fake.
-- Decode cellular control channels or inspect call/SMS contents.
-- Reliably identify IMSI catchers from public Android APIs alone.
+- Reliably identify IMSI catchers using public Android APIs alone.
+- Decode cellular control channels or inspect call and SMS contents.
 - Automatically block, disconnect from, or switch away from a base station.
-- Toggle Airplane Mode, mobile data, or preferred radio technology on the user's behalf.
-- Guarantee that the network is safe when no anomaly indicator is reported.
+- Toggle Airplane Mode, mobile data or preferred radio technology on the user's behalf.
+- Guarantee that a network is safe when no indicator is reported.
 
-Response guidance opens Android settings for the user to make any radio changes manually. A VPN does not protect cellular voice, SMS, or radio signalling.
+A VPN does not protect cellular voice, SMS or radio signalling. A lack of indicators means only that the current heuristic rules did not flag the available observations; it is not proof of network safety.
+
+## Detection score
+
+The score is an indicator count, **not** a probability, confidence percentage or number of fake towers.
+
+| Score | Meaning |
+| --- | --- |
+| 0 | No current weak-indicator rule fired on usable observations. |
+| 1 | One weak indicator fired. |
+| 2 | Multiple weak indicators fired; the score is capped at 2. |
+
+If there are no usable observations, the assessment is inconclusive. Strong signal strength, roaming, operator differences, mixed radio technologies and missing Android fields are not independently treated as proof of a fake base station.
+
+Synthetic regression scenarios test software behaviour only. They are not measurements from Malaysian mobile networks and do not establish detection performance. See [the detection test dataset notes](docs/detection-test-dataset.md).
 
 ## Requirements
 
 - Android Studio with Android SDK Platform 36 and Build Tools 36.0.0.
-- JDK 17.
+- JDK 17 for the Gradle build environment.
 - Android 10 (API 29) or later.
-- A physical Android device with cellular service for meaningful telephony observations.
+- A physical Android device with an active SIM/network connection for meaningful telephony observations.
 
-The emulator can validate the UI and local database flows, but it is not a substitute for field measurements from a real cellular modem and network.
+An emulator can be used to validate UI and local database flows, but it is not a substitute for measurements from a real cellular modem and network.
 
-## Build and test
+## Build from source
 
-On Windows Git Bash:
+Clone the default branch:
 
 ```bash
 git clone https://github.com/public0x/cellshield-app.git
 cd cellshield-app
-git switch feature/offline-first-no-auth
-./gradlew.bat testDebugUnitTest
-./gradlew.bat assembleDebug
-./gradlew.bat assembleRelease
 ```
 
-The release variant is unsigned unless a release signing configuration is supplied outside the repository. Never commit a signing keystore or its passwords.
+On Windows (Git Bash):
+
+```bash
+./gradlew.bat testDebugUnitTest
+./gradlew.bat assembleDebug
+```
 
 On macOS/Linux:
 
 ```bash
+chmod +x ./gradlew
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
-./gradlew assembleRelease
 ```
 
 The debug APK is generated at:
@@ -69,52 +85,45 @@ The debug APK is generated at:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Install on a connected device with:
+Install it on a connected Android device with:
 
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-GitHub Actions runs unit tests and assembles debug and unsigned release APKs on pushes and pull requests targeting `main` or `feature/offline-first-no-auth`.
+The release build is not configured with a distributable signing key. Do not commit signing keystores, passwords or other release credentials to this repository.
 
-## Project structure
+## Project documentation
 
-| Path | Responsibility |
-|---|---|
-| `app/src/main/java/.../btsdetection` | Android telephony adapter, heuristic assessment, notifications and result broadcasting |
-| `app/src/main/java/.../service` | Foreground scanning service and service-start policy |
-| `app/src/main/java/.../data` | Room entities, database and history queries |
-| `app/src/main/java/.../ui` | Compose dashboard, network observations, history and settings |
-| `app/src/main/java/.../util` | Runtime permission handling |
-| `app/src/test` | Pure heuristic scenarios and service-start policy tests |
-| `docs` | Detection dataset rules, architecture and release-readiness notes |
-
-See [docs/architecture.md](docs/architecture.md) for the runtime flow, component responsibilities and privacy boundary.
-
-## Detection interpretation
-
-The indicator score is **not** a probability, a confidence percentage, or a count of fake towers.
-
-- **0:** no current weak-indicator rule fired on the usable observations.
-- **1:** one weak indicator fired.
-- **2:** multiple weak indicators fired; the score is capped at 2.
-
-No usable cell observations means the assessment is **inconclusive**, not that the network is safe. Strong signal strength, roaming, operator differences, mixed radio technologies, and missing Android fields are not independently treated as evidence of a fake base station.
-
-Synthetic regression scenarios test software behaviour only. They are not measurements from Malaysian mobile networks and are not evidence of detection performance. See [docs/detection-test-dataset.md](docs/detection-test-dataset.md).
+- [Architecture](docs/architecture.md) — application components and data flow.
+- [Detection test dataset](docs/detection-test-dataset.md) — synthetic scenarios and interpretation.
+- [Offline scanning service](docs/offline-scanning-service.md) — service behaviour and lifecycle.
+- [Release readiness](docs/release-readiness.md) — validation and release checklist.
 
 ## Privacy and permissions
 
-CellShield requests location and phone-state permissions because Android gates access to cellular cell information behind these permissions. The app does not save a device location. Scan history is stored in the local Room database. The manifest does not request Internet access and disables Android app-data backup.
+Android gates access to cellular cell information behind location and phone-state permissions. CellShield requests the permissions needed for its telephony observations. The app does not save device GPS location. Scan history is stored in the local Room database. The application manifest does not request Internet access, and Android app-data backup is disabled.
 
-## Validation before any public release
+Review the in-app permission explanations and Android system permission prompts before enabling scanning.
 
-Do not describe CellShield as production-ready or validated until it has been evaluated against:
+## Validation required before broader release
+
+Before describing CellShield as validated or production-ready, the project needs controlled evaluation against:
 
 1. Normal-network baselines across multiple devices, Android versions, carriers and locations.
 2. Roaming, handover, weak-coverage and temporary 2G/3G/4G/5G transitions.
-3. Authorised, controlled lab scenarios with independently documented ground truth.
+3. Authorised, controlled laboratory scenarios with independently documented ground truth.
 4. False-positive and false-negative measurements, with precision and recall reported.
-5. Battery, background-execution, permission-revocation and interrupted-session behaviour.
+5. Battery use, background execution, permission revocation and interrupted-session behaviour.
 
-See [docs/release-readiness.md](docs/release-readiness.md) for the release checklist.
+See [the release-readiness checklist](docs/release-readiness.md).
+
+## Project status
+
+CellShield is an ongoing research and development project. The current repository state is an offline-first prototype, not a production security product. Features, supported Android behaviour and research findings may change as validation progresses.
+
+## Contributing and licensing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before proposing changes and [SECURITY.md](SECURITY.md) before reporting a security concern.
+
+No open-source licence is currently specified in this repository. Unless and until an authorised project rights holder adds a licence, no additional permission to use, modify or redistribute this code is granted beyond rights provided by applicable law. See the repository owner or authorised project maintainer for licensing clarification.
