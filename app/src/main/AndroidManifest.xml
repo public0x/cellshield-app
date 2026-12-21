@@ -20,11 +20,7 @@
         android:label="CellShield"
         android:icon="@mipmap/ic_launcher">
 
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="AIzaSyD4rW9cwBsTME57TbwOP0s4x8o7XbV-uO4" />
-
-        <activity
+<activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
