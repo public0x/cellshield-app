@@ -41,27 +41,12 @@ import com.airbnb.lottie.compose.rememberLottieComposition
 import com.cellshield.app.BuildConfig
 import com.cellshield.app.R
 import com.cellshield.app.Screen
-import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
 import com.cellshield.app.ui.theme.Cyan
 import com.cellshield.app.ui.theme.ErrorRed
 import com.cellshield.app.ui.theme.LightBlue
 import com.cellshield.app.ui.theme.SurfaceBlue
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapEffect
-import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
-import com.google.android.gms.tasks.CancellationTokenSource
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.heatmaps.HeatmapTileProvider
-import com.google.maps.android.heatmaps.WeightedLatLng
-import com.google.android.gms.maps.model.TileOverlayOptions
 import kotlinx.coroutines.delay
 import java.io.File
 import java.text.SimpleDateFormat
@@ -102,7 +87,6 @@ fun DashboardScreen(
     val userPhotoUrl: String? = null
     var scanning by remember { mutableStateOf(false) }
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
-    val mapAlerts by viewModel.mapAlerts.collectAsStateWithLifecycle()
     val history by viewModel.historyEvents.collectAsStateWithLifecycle()
     val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
     val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
@@ -194,7 +178,7 @@ fun DashboardScreen(
                     viewModel = viewModel // ✅ Pass viewModel
                 )
                 1 -> AlertsScreen(alerts = alerts)
-                2 -> MapScreen(alerts = mapAlerts)
+                2 -> MapScreen()
                 3 -> HistoryScreen(history = history)
                 4 -> SettingsScreen(navController)
             }
@@ -708,147 +692,24 @@ fun AlertListItem(icon: ImageVector, iconColor: Color, title: String, location: 
     }
 }
 
-/* ----------------------- MapScreen ----------------------- */
+/* ----------------------- Local OpenStreetMap ----------------------- */
 @Composable
-fun MapScreen(alerts: List<Alert>) {
-    var mapLoaded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // Small delay to ensure smooth transition
-        delay(100)
-        mapLoaded = true
-    }
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (mapLoaded) {
-            ActualMapContent(alerts = alerts)
-        } else {
-            // Show loading state while map initializes
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = SurfaceBlue
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator(color = Cyan)
-                    Spacer(Modifier.height(16.dp))
-                    Text("Loading Map...", color = LightBlue)
+fun MapScreen() {
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Local map", style = MaterialTheme.typography.titleLarge, color = Color.White)
+        Text("OpenStreetMap tiles require an internet connection. CellShield does not upload your location or display other users' locations.", color = LightBlue)
+        androidx.compose.ui.viewinterop.AndroidView(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            factory = { ctx ->
+                org.osmdroid.config.Configuration.getInstance().userAgentValue = ctx.packageName
+                org.osmdroid.views.MapView(ctx).apply {
+                    setMultiTouchControls(true)
+                    controller.setZoom(5.0)
+                    controller.setCenter(org.osmdroid.util.GeoPoint(4.2105, 101.9758))
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ActualMapContent(alerts: List<Alert>) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val kualaLumpur = LatLng(3.1390, 101.6869)
-
-    var currentLocation by remember { mutableStateOf<LatLng?>(null) }
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(kualaLumpur, 10f)
-    }
-
-    // Check if location permission is granted
-    val hasLocationPermission = remember {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED ||
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-
-    // Fetch current location
-    LaunchedEffect(hasLocationPermission) {
-        if (hasLocationPermission) {
-            try {
-                val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-                val cancellationTokenSource = CancellationTokenSource()
-
-                fusedLocationClient.getCurrentLocation(
-                    Priority.PRIORITY_HIGH_ACCURACY,
-                    cancellationTokenSource.token
-                ).addOnSuccessListener { location ->
-                    location?.let {
-                        val userLocation = LatLng(it.latitude, it.longitude)
-                        currentLocation = userLocation
-                        // Move camera to user's location
-                        scope.launch {
-                            cameraPositionState.animate(
-                                CameraUpdateFactory.newLatLngZoom(userLocation, 14f),
-                                durationMs = 1000
-                            )
-                        }
-                    }
-                }
-            } catch (e: SecurityException) {
-                // Location permission not granted
-                android.util.Log.e("MapScreen", "Location permission error", e)
-            }
-        }
-    }
-
-    // Parse alert locations for heatmap
-    val heatmapData = remember(alerts, currentLocation) {
-        val weightedPoints = mutableListOf<WeightedLatLng>()
-
-        // Add current location as a reference point if available
-        currentLocation?.let {
-            weightedPoints.add(WeightedLatLng(it, 0.5))
-        }
-
-        // Add alerts with weight based on severity
-        alerts.forEach { alert ->
-            val parts = alert.location?.split(",")
-            if (parts?.size == 2) {
-                try {
-                    val lat = parts[0].trim().toDouble()
-                    val lng = parts[1].trim().toDouble()
-                    val weight = when (alert.severity) {
-                        "High" -> 10.0
-                        "Medium" -> 5.0
-                        else -> 2.0
-                    }
-                    weightedPoints.add(WeightedLatLng(LatLng(lat, lng), weight))
-                } catch (e: NumberFormatException) {
-                    android.util.Log.e("MapScreen", "Error parsing alert location", e)
-                }
-            }
-        }
-
-        weightedPoints
-    }
-
-    GoogleMap(
-        modifier = Modifier.fillMaxSize(),
-        cameraPositionState = cameraPositionState,
-        properties = MapProperties(
-            isMyLocationEnabled = hasLocationPermission
-        ),
-        uiSettings = MapUiSettings(
-            myLocationButtonEnabled = true,
-            zoomControlsEnabled = true
+            },
+            update = { it.onResume() }
         )
-    ) {
-        // Add heatmap overlay
-        if (heatmapData.isNotEmpty()) {
-            MapEffect(heatmapData) { map ->
-                val provider = HeatmapTileProvider.Builder()
-                    .weightedData(heatmapData)
-                    .radius(50) // Radius of influence for each point
-                    .opacity(0.7) // Transparency of the heatmap
-                    .build()
-
-                map.addTileOverlay(
-                    TileOverlayOptions().tileProvider(provider)
-                )
-            }
-        }
     }
 }
 
