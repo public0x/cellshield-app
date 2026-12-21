@@ -399,8 +399,10 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     }
 
     override fun onCleared() {
+        // The foreground service owns the scan lifecycle, not this UI ViewModel.
+        // Clearing the ViewModel (for example during Activity recreation) must not
+        // silently stop an active scan or discard its session summary.
         super.onCleared()
-        stopScanning()
     }
 
     companion object {
