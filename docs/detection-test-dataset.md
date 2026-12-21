@@ -43,3 +43,28 @@ Android public telephony APIs expose only a partial view of cellular network
 behaviour. These heuristic inputs cannot independently confirm a fake base
 station. A future research dataset needs controlled, authorised lab captures
 with documented ground truth and normal-network baselines.
+
+
+## Measurement validation regression coverage
+
+The current input adapter rejects unsupported radio technologies, blank/unknown
+cell identifiers, malformed operator identifiers, and signal values outside the
+broad plausible received-power range (-160 to -1 dBm). Android sentinel values
+such as `Int.MAX_VALUE` are therefore treated as unavailable, not as extreme
+signal measurements.
+
+Repeated weak indicators remain capped at a score of 2. They do not identify a
+cell as fake, establish a downgrade, or trigger a threat notification. The score
+is an internal anomaly indicator, not a probability or confidence percentage.
+
+## Alerting limitation
+
+The Android public-API observation path does not currently have an independently
+validated indicator that can establish a fake base station. Consequently, it
+must not emit a confirmed-threat alert merely because weak heuristics persist.
+The existing notification and threat-history pathway is reserved for a future
+validated evidence source and must remain dormant until such evidence and its
+false-positive performance are demonstrated in authorised controlled testing.
+
+Do not describe the current implementation as a validated fake-base-station
+detector. It is an offline cellular anomaly-monitoring prototype.
