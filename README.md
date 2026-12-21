@@ -86,7 +86,9 @@ GitHub Actions runs unit tests and assembles debug and unsigned release APKs on 
 | `app/src/main/java/.../ui` | Compose dashboard, network observations, history and settings |
 | `app/src/main/java/.../util` | Runtime permission handling |
 | `app/src/test` | Pure heuristic scenarios and service-start policy tests |
-| `docs` | Detection dataset rules and scanning lifecycle notes |
+| `docs` | Detection dataset rules, architecture and release-readiness notes |
+
+See [docs/architecture.md](docs/architecture.md) for the runtime flow, component responsibilities and privacy boundary.
 
 ## Detection interpretation
 
