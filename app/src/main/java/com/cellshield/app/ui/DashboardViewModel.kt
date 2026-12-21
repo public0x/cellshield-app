@@ -155,11 +155,10 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
         }
         // Deliver ACTION_STOP so the service can persist its session summary
         // before shutting down. stopService() would bypass onStartCommand().
-        if (com.cellshield.app.service.BTSDetectionService.isRunning()) {
-            application.startService(serviceIntent)
-        } else {
-            application.stopService(serviceIntent)
-        }
+        // Always deliver ACTION_STOP through onStartCommand. This also covers
+        // the short window where a start request has been sent but the service
+        // has not yet marked itself running.
+        application.startService(serviceIntent)
 
         android.util.Log.d("DashboardViewModel", "Background service stop command sent")
     }
