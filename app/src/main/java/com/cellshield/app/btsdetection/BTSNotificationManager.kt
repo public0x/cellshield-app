@@ -100,28 +100,12 @@ class BTSNotificationManager(private val context: Context) {
     private fun sendHighPriorityNotification(result: DetectionResult) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("open_alerts", true)
-            putExtra("show_countermeasures", true) // ✅ Trigger countermeasures dialog
-            putExtra("detection_result", result.riskLevel) // Pass risk level
         }
 
         val pendingIntent = PendingIntent.getActivity(
             context,
             0,
             intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        // ✅ Add countermeasures action button
-        val countermeasuresIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("show_countermeasures", true)
-            putExtra("detection_result", result.riskLevel)
-        }
-        val countermeasuresPendingIntent = PendingIntent.getActivity(
-            context,
-            1,
-            countermeasuresIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -137,16 +121,6 @@ class BTSNotificationManager(private val context: Context) {
             .setContentIntent(pendingIntent)
             .setVibrate(longArrayOf(0, 500, 250, 500))
             .setOnlyAlertOnce(false)
-            .addAction(
-                android.R.drawable.ic_menu_compass,
-                "Countermeasures", // ✅ New action button
-                countermeasuresPendingIntent
-            )
-            .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "Dismiss",
-                pendingIntent
-            )
             .build()
 
         try {
