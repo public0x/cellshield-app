@@ -109,9 +109,6 @@ class BTSDetector(private val context: Context) {
         }
 
         val now = System.currentTimeMillis()
-        cellHistory.add(CellEvent(now, cellInfoList.size, 0))
-        cellHistory.removeAll { now - it.timestamp > 30_000L }
-
         val observations = cellInfoList.mapNotNull { cellInfo ->
             try {
                 val (technology, cellId, operator, signalDbm) = when (cellInfo) {
@@ -156,6 +153,12 @@ class BTSDetector(private val context: Context) {
                 null
             }
         }
+
+        // Track only supported records with usable identities. Android can
+        // include unavailable/sentinel records in allCellInfo; counting those
+        // would make ordinary API omissions look like radio-environment churn.
+        cellHistory.add(CellEvent(now, observations.size, 0))
+        cellHistory.removeAll { now - it.timestamp > 30_000L }
 
         val networkType = telephonyManager.networkType
         val is2G = networkType == TelephonyManager.NETWORK_TYPE_GPRS ||
