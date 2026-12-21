@@ -642,6 +642,7 @@ fun MapScreen() {
                 org.osmdroid.config.Configuration.getInstance().userAgentValue = ctx.packageName
                 org.osmdroid.views.MapView(ctx).apply {
                     setMultiTouchControls(true)
+                    overlays.add(org.osmdroid.views.overlay.CopyrightOverlay(ctx))
                     controller.setZoom(5.0)
                     controller.setCenter(org.osmdroid.util.GeoPoint(4.2105, 101.9758))
                 }
