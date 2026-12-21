@@ -32,9 +32,6 @@ import com.cellshield.app.BuildConfig
 import com.cellshield.app.NotificationHelper
 import com.cellshield.app.btsdetection.DetectionResult
 import com.cellshield.app.data.DetectionEvent
-import com.cellshield.app.ui.theme.Cyan
-import com.cellshield.app.ui.theme.ErrorRed
-import com.cellshield.app.ui.theme.LightBlue
 import com.cellshield.app.util.rememberBTSPermissionsState
 import java.io.File
 import java.text.SimpleDateFormat
@@ -92,8 +89,7 @@ fun DashboardScreen(
                             "CELLSHIELD",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified
-                        )
+                                                    )
                         Text(
                             "ON-DEVICE CELLULAR MONITOR",
                             style = MaterialTheme.typography.labelSmall,
@@ -356,7 +352,7 @@ private fun MonitoringCard(
                         hasError -> Icons.Filled.Warning
                         risk > 0 -> Icons.Filled.Info
                         isScanning -> Icons.Filled.Shield
-                        else -> Icons.Filled.PauseCircle
+                        else -> Icons.Filled.Pause
                     },
                     contentDescription = null,
                     tint = indicatorColor,
@@ -795,7 +791,7 @@ private fun SettingsPanel(
         }
         item {
             SettingsCard(
-                icon = Icons.Filled.DeleteOutline,
+                icon = Icons.Filled.Delete,
                 title = "Local history",
                 body = "Delete all saved scan-session records and anomaly observations from this device.",
                 action = {
@@ -807,7 +803,7 @@ private fun SettingsPanel(
         }
         item {
             SettingsCard(
-                icon = Icons.Filled.HealthAndSafety,
+                icon = Icons.Filled.Info,
                 title = "Response guidance",
                 body = "Review optional, user-controlled steps for reducing cellular exposure. CellShield will never toggle radio settings automatically.",
                 action = {
