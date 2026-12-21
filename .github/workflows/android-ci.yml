@@ -3,12 +3,10 @@ name: Android CI
 on:
   push:
     branches:
-      - main
-      - feature/offline-first-no-auth
+      - master
   pull_request:
     branches:
-      - main
-      - feature/offline-first-no-auth
+      - master
 
 permissions:
   contents: read
@@ -19,7 +17,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Unit tests and debug build
+    name: Unit tests and Android builds
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -42,7 +40,7 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Run unit tests and assemble debug APK
+      - name: Run unit tests and assemble APKs
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleRelease
