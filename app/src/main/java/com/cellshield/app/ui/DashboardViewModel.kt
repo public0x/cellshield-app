@@ -109,9 +109,20 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
 
     init {
-        // Local-only mode: cloud alerts, community heatmap data and remote reviews are disabled.
-        // Detection results continue to arrive from the on-device service.
+        // The foreground service owns scanning across Activity/ViewModel recreation.
+        // Restore the UI state from its process-local status when this ViewModel is created.
+        syncScanningState()
         listenToDetectionResults()
+    }
+
+    fun syncScanningState() {
+        val running = com.cellshield.app.service.BTSDetectionService.isRunning()
+        _isScanning.value = running
+        if (running && _detectionStatus.value == "Idle") {
+            _detectionStatus.value = "Monitoring cellular network"
+        } else if (!running && _detectionStatus.value == "Monitoring cellular network") {
+            _detectionStatus.value = "Idle"
+        }
     }
 
     /**
