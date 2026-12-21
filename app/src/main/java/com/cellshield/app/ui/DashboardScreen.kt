@@ -697,7 +697,6 @@ private fun HistoryEventCard(event: DetectionEvent) {
             if (expanded) {
                 event.towerId?.let { MetricRow("Cell identity", it) }
                 event.signalStrength?.let { MetricRow("Signal", "$it dBm") }
-                event.location?.let { MetricRow("Location", it) }
             }
             Text(
                 if (expanded) "Show less" else "Details",
