@@ -147,8 +147,9 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                 // Update status
                 _detectionStatus.value = when {
                     result.errorMessage != null -> "Error: ${result.errorMessage}"
-                    result.isThreats -> "⚠️ Threat Detected"
-                    else -> "✅ Secure"
+                    result.isThreats -> "⚠️ High-risk anomaly detected"
+                    result.riskLevel > 0 -> "⚠️ Anomaly observed — further validation needed"
+                    else -> "No strong indicators observed"
                 }
 
                 // 🔥 Check if we should trigger countermeasures (respects cooldown)
