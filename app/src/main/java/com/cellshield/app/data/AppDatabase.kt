@@ -27,9 +27,6 @@ data class DetectionEvent(
     val location: String? = null // e.g., "Lat/Lng: 5.4, 100.3"
 )
 
-// --- DATA CLASS FOR TRENDS ---
-data class DailyTrend(val day: String, val count: Int)
-
 // --- DAO (Data Access Object) ---
 // This interface defines how you interact with the database.
 @Dao
@@ -43,20 +40,6 @@ interface HistoryDao {
     @Query("SELECT * FROM detection_history WHERE timestamp BETWEEN :startDate AND :endDate ORDER BY timestamp DESC")
     suspend fun getEventsForExport(startDate: Long, endDate: Long): List<DetectionEvent>
 
-    // --- NEW QUERIES ---
-    @Query("""
-        SELECT COUNT(*) as count, strftime('%Y-%m-%d', timestamp / 1000, 'unixepoch') as day
-        FROM detection_history
-        WHERE title = 'Network anomaly indicators observed'
-           OR severity IN ('High', 'Medium')
-        GROUP BY day
-        ORDER BY timestamp DESC
-        LIMIT 7
-    """)
-    fun getDetectionTrends(): Flow<List<DailyTrend>>
-
-    @Query("SELECT * FROM detection_history ORDER BY timestamp DESC LIMIT 1")
-    fun getLatestEvent(): Flow<DetectionEvent?>
 }
 
 // --- DATABASE ---
