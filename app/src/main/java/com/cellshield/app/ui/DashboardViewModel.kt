@@ -83,10 +83,10 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
                 // Update status
                 _detectionStatus.value = when {
-                    result.errorMessage != null -> "Error: ${result.errorMessage}"
-                    result.isThreats -> "⚠️ High-risk anomaly detected"
-                    result.riskLevel > 0 -> "⚠️ Anomaly observed — further validation needed"
-                    else -> "No strong indicators observed"
+                    result.errorMessage != null -> "Observation error: ${result.errorMessage}"
+                    result.cellCount == 0 -> "Insufficient cell data; assessment is inconclusive"
+                    result.riskLevel > 0 -> "Weak network indicators observed; review the context"
+                    else -> "No weak indicators in the available observations"
                 }
 
             }
