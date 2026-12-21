@@ -33,27 +33,21 @@ fun rememberBTSPermissionsState(
         }
     }
 
-    // Check if REQUIRED permissions are granted (location + phone state)
-    val hasRequiredPermissions by remember {
-        derivedStateOf {
-            // Need at least ONE location permission
-            val hasLocation = (ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED) ||
-                    (ContextCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    ) == PackageManager.PERMISSION_GRANTED)
+    // Android permission changes are external to Compose, so keep an explicit
+    // state and refresh it when the permission launcher returns.
+    fun checkRequiredPermissions(): Boolean {
+        val hasLocation =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-            // Need phone state permission
-            val hasPhoneState = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_PHONE_STATE
-            ) == PackageManager.PERMISSION_GRANTED
+        val hasPhoneState =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
 
-            hasLocation && hasPhoneState
-        }
+        return hasLocation && hasPhoneState
+    }
+
+    var hasRequiredPermissions by remember {
+        mutableStateOf(checkRequiredPermissions())
     }
 
     val launcher = rememberLauncherForActivityResult(
@@ -65,7 +59,10 @@ fun rememberBTSPermissionsState(
 
         val hasPhoneState = permissionsMap[Manifest.permission.READ_PHONE_STATE] == true
 
-        val granted = hasLocation && hasPhoneState
+        // Re-check the actual OS permission state rather than relying only
+        // on the result map (which may omit permissions not shown by Android).
+        val granted = checkRequiredPermissions()
+        hasRequiredPermissions = granted
         onPermissionsResult(granted)
     }
 
