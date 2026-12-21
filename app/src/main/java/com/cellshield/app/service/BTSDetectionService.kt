@@ -457,7 +457,7 @@ class BTSDetectionService : Service() {
 
                 // Create detection event for history
                 val event = DetectionEvent(
-                    title = if (result.isDowngrade) "Network Downgrade Detected" else "Suspicious Cell Tower Detected",
+                    title = "High-priority cellular finding for review",
                     details = result.detectionReasons.joinToString(", "),
                     severity = severity,
                     towerId = result.suspiciousCells.firstOrNull() ?: "Unknown",
