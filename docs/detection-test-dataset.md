@@ -49,13 +49,15 @@ with documented ground truth and normal-network baselines.
 
 ## Measurement validation regression coverage
 
-The current input adapter rejects unsupported radio technologies, blank/unknown
-cell identifiers and cell IDs outside the documented identifier width for GSM,
-WCDMA, LTE, or NR. These records are excluded from both anomaly scoring and the
-cell counts shown to the user. Signal values outside the broad plausible
-received-power range (-160 to -1 dBm) are treated as unavailable. Android sentinel values
-such as `Int.MAX_VALUE` are therefore treated as unavailable, not as extreme
-signal measurements.
+The current input adapter rejects stale Android cell records older than
+60 seconds, unsupported radio technologies, blank/unknown cell identifiers
+and cell IDs outside the documented identifier width for GSM, WCDMA, LTE, or
+NR. These records are excluded from both anomaly scoring and the cell counts
+shown to the user. Cell freshness is measured using elapsed realtime rather
+than wall-clock time. Signal values outside the broad plausible received-power
+range (-160 to -1 dBm) are treated as unavailable. Android sentinel values such
+as `Int.MAX_VALUE` are therefore treated as unavailable, not as extreme signal
+measurements.
 
 The 2G coexistence indicator is counted only when the serving PLMN and visible
 LTE/NR cell PLMN match. Different or unavailable PLMN data does not increase
