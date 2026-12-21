@@ -47,8 +47,20 @@ class ScanStartPolicyTest {
             ScanStartDecision.ALREADY_RUNNING,
             ScanStartPolicy.evaluate(
                 isRunning = true,
+                hasLocationPermission = true,
+                hasPhoneStatePermission = true
+            )
+        )
+    }
+
+    @Test
+    fun refusesToContinueWhenPermissionsAreRevokedDuringAnActiveScan() {
+        assertEquals(
+            ScanStartDecision.MISSING_PERMISSIONS,
+            ScanStartPolicy.evaluate(
+                isRunning = true,
                 hasLocationPermission = false,
-                hasPhoneStatePermission = false
+                hasPhoneStatePermission = true
             )
         )
     }
