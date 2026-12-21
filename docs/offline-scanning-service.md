@@ -28,8 +28,10 @@ polling interval to avoid unnecessarily aggressive telephony polling and battery
   scanning does not begin.
 - Shutdown cancels and awaits the in-flight scan before reading final counters.
   The session-start history write is also awaited before the normal or best-effort
-  teardown summary write. The active marker is cleared only after a summary is
-  successfully stored.
+  teardown summary write. During `onDestroy`, the service-owned coroutine scope
+  remains alive until that pending write has completed; otherwise cancelling the
+  scope first could cancel the write being awaited. The active marker is cleared
+  only after a summary is successfully stored.
 
 ## Persistence limits
 
