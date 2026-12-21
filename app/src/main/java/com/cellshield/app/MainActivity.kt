@@ -1,5 +1,3 @@
-// In app/src/main/java/com/cellshield/app/MainActivity.kt
-
 package com.cellshield.app
 
 import android.os.Bundle
@@ -9,15 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.cellshield.app.ui.ConsentScreen
 import com.cellshield.app.ui.DashboardScreen
-import com.cellshield.app.ui.LoginScreen
-import com.cellshield.app.ui.RegisterScreen
-import com.cellshield.app.ui.SplashScreen
-import com.cellshield.app.ui.WelcomeScreen
 import com.cellshield.app.ui.theme.CellShieldTheme
-
-
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,15 +21,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * CellShield is moving to an offline-first, account-free experience.
+ * The dashboard is now the launcher destination; authentication and
+ * onboarding screens are no longer part of the active navigation flow.
+ */
 @Composable
 fun AppNavigator() {
     val navController = rememberNavController()
-    NavHost(navController = navController, startDestination = Screen.Splash.route) {
-        composable(Screen.Splash.route) { SplashScreen(navController) }
-        composable(Screen.Welcome.route) { WelcomeScreen(navController) }
-        composable(Screen.Login.route) { LoginScreen(navController) }
-        composable(Screen.Register.route) { RegisterScreen(navController) }
-        composable(Screen.Consent.route) { ConsentScreen(navController) }
-        composable(Screen.Dashboard.route) { DashboardScreen(navController) }
+    NavHost(
+        navController = navController,
+        startDestination = Screen.Dashboard.route
+    ) {
+        composable(Screen.Dashboard.route) {
+            DashboardScreen(navController)
+        }
     }
 }
