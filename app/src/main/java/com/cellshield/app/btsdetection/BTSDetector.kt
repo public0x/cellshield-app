@@ -182,21 +182,11 @@ class BTSDetector(private val context: Context) {
         return result
     }
 
-    private fun isHighConfidenceDetection(result: EnhancedDetectionResult): Boolean {
-        val riskThreshold = 5 //test: 2, normal: 5
-        val minimumReasons = 2 //test:1, normal: 2
-
-        return (result.riskLevel >= riskThreshold) ||
-                (result.detectionReasons.size >= minimumReasons && result.riskLevel >= 3)
-    }
-
-    private fun getConfidenceLevel(): String {
-        return when {
-            consecutiveSuspiciousCount >= MIN_CONSECUTIVE_ALERTS -> "HIGH"
-            consecutiveSuspiciousCount >= 1 -> "MEDIUM"
-            else -> "LOW"
-        }
-    }
+    /**
+     * No current public-API heuristic is independently validated as proof of a
+     * fake base station. Keep alerting disabled until controlled evidence exists.
+     */
+    private fun isHighConfidenceDetection(result: EnhancedDetectionResult): Boolean = false
 
     private fun parseCellDetails(cellInfoList: List<CellInfo>?): List<CellDetail> {
         if (cellInfoList == null) return emptyList()
