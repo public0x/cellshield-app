@@ -2,6 +2,7 @@ package com.cellshield.app.btsdetection
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.telephony.*
 
 /**
@@ -20,13 +21,23 @@ class BTSDetector(@Suppress("UNUSED_PARAMETER") context: Context) {
      */
     fun detectFakeBTS(telephonyManager: TelephonyManager): DetectionResult {
         try {
-            val cellInfoList = telephonyManager.allCellInfo
+            val rawCellInfoList = telephonyManager.allCellInfo
+            val nowElapsedNanos = SystemClock.elapsedRealtimeNanos()
+            val freshCellInfoList = rawCellInfoList?.filter { cellInfo ->
+                val timestampNanos = cellInfo.timeStamp
+                val ageMillis = if (timestampNanos <= 0L || timestampNanos > nowElapsedNanos) {
+                    -1L
+                } else {
+                    (nowElapsedNanos - timestampNanos) / 1_000_000L
+                }
+                CellObservationFreshness.isFresh(ageMillis)
+            }
             val simOperator = telephonyManager.simOperator ?: "Unknown"
             val networkOperator = telephonyManager.networkOperator ?: "Unknown"
 
             val enhancedResult = performEnhancedDetection(
                 telephonyManager,
-                cellInfoList,
+                freshCellInfoList,
                 simOperator,
                 networkOperator
             )
@@ -45,7 +56,7 @@ class BTSDetector(@Suppress("UNUSED_PARAMETER") context: Context) {
                 alertCount = 0,
                 simOperator = simOperator,
                 networkOperator = networkOperator,
-                cellDetails = parseCellDetails(cellInfoList)
+                cellDetails = parseCellDetails(freshCellInfoList)
             )
         } catch (e: SecurityException) {
             return DetectionResult(
