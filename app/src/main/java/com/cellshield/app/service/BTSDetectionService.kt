@@ -17,10 +17,8 @@ import androidx.core.app.NotificationCompat
 import com.cellshield.app.MainActivity
 import com.cellshield.app.btsdetection.BTSDetector
 import com.cellshield.app.btsdetection.BTSNotificationManager
-import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DetectionEvent
 import com.cellshield.app.MainApplication
-import com.cellshield.app.auth.AuthManager
 import kotlinx.coroutines.*
 import java.text.SimpleDateFormat
 import java.util.*
@@ -213,8 +211,6 @@ class BTSDetectionService : Service() {
                 // ALWAYS save to Room database (no cooldown for logging)
                 historyDao.insertEvent(event)
 
-                // ALWAYS save to Firebase (no cooldown for logging)
-                saveToFirebase(event, timestamp, result)
 
                 // 🔥 Send notification (cooldown is handled inside BTSNotificationManager)
                 notificationManager.sendThreatNotification(result)
@@ -227,70 +223,6 @@ class BTSDetectionService : Service() {
             } catch (e: Exception) {
                 android.util.Log.e("BTSDetectionService", "Error handling threat", e)
             }
-        }
-    }
-
-    /**
-     * Save detection to Firebase
-     */
-    private fun saveToFirebase(event: DetectionEvent, timestamp: Long, result: com.cellshield.app.btsdetection.DetectionResult) {
-        try {
-            // Format location as "lat,lng" for heatmap
-            val locationString = if (currentLatitude != null && currentLongitude != null) {
-                "$currentLatitude,$currentLongitude"
-            } else {
-                "" // Empty if location not available
-            }
-
-            // Get current user ID
-            val currentUserId = AuthManager.getCurrentUserId() ?: "anonymous"
-
-            // Save alert with both GPS location and operator info
-            val alert = Alert(
-                id = timestamp.toString(),
-                userId = currentUserId,
-                title = event.title,
-                location = locationString,
-                operator = result.networkOperator,
-                severity = event.severity,
-                timestamp = timestamp
-            )
-
-            com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                .collection("alerts")
-                .document(alert.id)
-                .set(alert)
-                .addOnSuccessListener {
-                    android.util.Log.d("BTSDetectionService", "Alert saved to Firebase")
-                }
-                .addOnFailureListener { e ->
-                    android.util.Log.e("BTSDetectionService", "Failed to save alert", e)
-                }
-
-            // Save detection event
-            val eventData = hashMapOf(
-                "title" to event.title,
-                "details" to event.details,
-                "severity" to event.severity,
-                "towerId" to event.towerId,
-                "signalStrength" to event.signalStrength,
-                "location" to event.location,
-                "timestamp" to timestamp
-            )
-
-            com.google.firebase.firestore.FirebaseFirestore.getInstance()
-                .collection("detection_events")
-                .document(timestamp.toString())
-                .set(eventData)
-                .addOnSuccessListener {
-                    android.util.Log.d("BTSDetectionService", "Event saved to Firebase")
-                }
-                .addOnFailureListener { e ->
-                    android.util.Log.e("BTSDetectionService", "Failed to save event", e)
-                }
-
-        } catch (e: Exception) {
-            android.util.Log.e("BTSDetectionService", "Firebase save error", e)
         }
     }
 
