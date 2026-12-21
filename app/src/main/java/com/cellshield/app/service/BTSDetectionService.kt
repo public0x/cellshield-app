@@ -354,6 +354,12 @@ class BTSDetectionService : Service() {
             try {
                 val result = btsDetector.detectFakeBTS(telephonyManager)
 
+                if (result.errorMessage?.startsWith("Permission denied:") == true) {
+                    publishServiceError("A required permission was revoked. Monitoring has stopped.")
+                    withContext(Dispatchers.Main) { stopDetection() }
+                    return@withContext
+                }
+
                 detectionCount++
                 highestObservedRisk = maxOf(highestObservedRisk, result.riskLevel)
                 if (result.isThreats || result.riskLevel > 0) {
