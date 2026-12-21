@@ -61,6 +61,36 @@ class DetectionHeuristicsTest {
     }
 
     @Test
+    fun visibleLteFromDifferentOperatorDoesNotCountAsDowngradeIndicator() {
+        val result = DetectionHeuristics.evaluate(
+            DetectionObservation(
+                "50212", "50212", true,
+                listOf(cell("LTE", operator = "50213")),
+                listOf(1)
+            )
+        )
+
+        assertEquals(0, result.riskLevel)
+        assertTrue(result.reasons.any { it.contains("operator identity") })
+        assertTrue(result.suspiciousCells.isEmpty())
+    }
+
+    @Test
+    fun missingHigherGenerationCellOperatorDoesNotCountAsDowngradeIndicator() {
+        val result = DetectionHeuristics.evaluate(
+            DetectionObservation(
+                "50212", "50212", true,
+                listOf(cell("LTE", operator = null)),
+                listOf(1)
+            )
+        )
+
+        assertEquals(0, result.riskLevel)
+        assertTrue(result.reasons.any { it.contains("operator identity") })
+        assertFalse(result.isDowngrade)
+    }
+
+    @Test
     fun missingCellDataIsInconclusiveNotSafeOrThreatened() {
         val result = DetectionHeuristics.evaluate(
             DetectionObservation("50212", "50212", false, emptyList(), emptyList())
