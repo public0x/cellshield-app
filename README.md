@@ -9,7 +9,7 @@ CellShield is an Android research prototype for observing cellular-network infor
 ## What the app currently does
 
 - Reads available GSM, WCDMA, LTE and NR cell information through Android telephony APIs.
-- Filters unsupported, malformed and unavailable cell identities before scoring.
+- Filters stale cell records older than 60 seconds, unsupported technologies, malformed identities and unavailable signal values before scoring.
 - Uses conservative heuristic rules with a capped indicator score of 0–2.
 - Counts the 2G/LTE/NR coexistence indicator only when the visible higher-generation cell reports the same serving-network PLMN.
 - Runs periodic observations through a user-started foreground service with an ongoing notification.
