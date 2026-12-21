@@ -60,7 +60,7 @@ class BTSDetectionService : Service() {
     private var threatCount = 0
     private var anomalyScanCount = 0
     private var highestObservedRisk = 0
-    private var lastAnomalyRecordAt = 0L
+    private val anomalyHistoryPolicy = AnomalyHistoryPolicy(ANOMALY_HISTORY_COOLDOWN_MS)
     private var sessionStartedAt = 0L
     private var sessionSummarySaved = false
     private var lastThreatTime = 0L
@@ -158,7 +158,7 @@ class BTSDetectionService : Service() {
         threatCount = 0
         anomalyScanCount = 0
         highestObservedRisk = 0
-        lastAnomalyRecordAt = 0L
+        anomalyHistoryPolicy.reset()
         sessionStartedAt = 0L
         sessionSummarySaved = true
 
@@ -388,9 +388,7 @@ class BTSDetectionService : Service() {
      */
     private suspend fun recordAnomalyObservation(result: com.cellshield.app.btsdetection.DetectionResult) {
         val now = System.currentTimeMillis()
-        if (lastAnomalyRecordAt > 0L && now - lastAnomalyRecordAt < ANOMALY_HISTORY_COOLDOWN_MS) {
-            return
-        }
+        if (!anomalyHistoryPolicy.shouldRecord(now)) return
 
         val details = buildString {
             appendLine("Indicator score: ${result.riskLevel.coerceIn(0, 2)}/2")
@@ -414,7 +412,7 @@ class BTSDetectionService : Service() {
             android.util.Log.e("BTSDetectionService", "Could not save anomaly observation", error)
         }.isSuccess
 
-        if (saved) lastAnomalyRecordAt = now
+        if (saved) anomalyHistoryPolicy.markRecorded(now)
     }
 
     /**
