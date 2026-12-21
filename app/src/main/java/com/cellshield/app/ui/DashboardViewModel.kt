@@ -5,13 +5,11 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.telephony.TelephonyManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.cellshield.app.MainApplication
-import com.cellshield.app.btsdetection.BTSDetector
 import com.cellshield.app.btsdetection.DetectionResult
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
@@ -43,59 +41,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
     private val _detectionStatus = MutableStateFlow("Idle")
     val detectionStatus: StateFlow<String> = _detectionStatus
-
-    // 🔥 NEW: Cooldown management to prevent spam
-    private var lastAlertShownTime = 0L
-    private var lastCountermeasuresShownTime = 0L
-    private val ALERT_COOLDOWN_MS = 60000L // 1 minute between alerts
-    private val COUNTERMEASURES_COOLDOWN_MS = 120000L // 2 minutes between countermeasures dialogs
-
-    private val _shouldShowCountermeasures = MutableStateFlow(false)
-    val shouldShowCountermeasures: StateFlow<Boolean> = _shouldShowCountermeasures
-
-    /**
-     * Check if we should show countermeasures dialog (respects cooldown)
-     */
-    fun checkAndTriggerCountermeasures(result: DetectionResult): Boolean {
-        val currentTime = System.currentTimeMillis()
-        val timeSinceLastShown = currentTime - lastCountermeasuresShownTime
-
-        android.util.Log.d("DashboardViewModel", "checkAndTriggerCountermeasures called:")
-        android.util.Log.d("DashboardViewModel", "  - isThreats: ${result.isThreats}")
-        android.util.Log.d("DashboardViewModel", "  - riskLevel: ${result.riskLevel}")
-        android.util.Log.d("DashboardViewModel", "  - confidence: ${result.confidence}")
-        android.util.Log.d("DashboardViewModel", "  - timeSinceLastShown: ${timeSinceLastShown}ms")
-        android.util.Log.d("DashboardViewModel", "  - cooldown: ${COUNTERMEASURES_COOLDOWN_MS}ms")
-
-        if (result.isThreats &&
-            (result.riskLevel >= 5 || result.confidence != "LOW") &&
-            timeSinceLastShown > COUNTERMEASURES_COOLDOWN_MS) {
-
-            lastCountermeasuresShownTime = currentTime
-            _shouldShowCountermeasures.value = true
-            android.util.Log.d("DashboardViewModel", "✅ Triggering countermeasures dialog!")
-            return true
-        }
-
-        android.util.Log.d("DashboardViewModel", "❌ Countermeasures NOT triggered")
-        return false
-    }
-
-    /**
-     * User dismissed the countermeasures dialog
-     */
-    fun dismissCountermeasures() {
-        _shouldShowCountermeasures.value = false
-    }
-
-    /**
-     * Reset cooldowns (e.g., when user stops scanning)
-     */
-    fun resetCooldowns() {
-        lastAlertShownTime = 0L
-        lastCountermeasuresShownTime = 0L
-        _shouldShowCountermeasures.value = false
-    }
 
     // ============ EXISTING FLOWS ============
     val historyEvents = historyDao.getAllEvents()
@@ -144,8 +89,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                     else -> "No strong indicators observed"
                 }
 
-                // 🔥 Check if we should trigger countermeasures (respects cooldown)
-                checkAndTriggerCountermeasures(result)
             }
         }
     }
@@ -199,9 +142,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
         _isScanning.value = false
         _detectionStatus.value = "Idle"
         _currentDetectionResult.value = null
-
-        // 🔥 Reset cooldowns when scanning stops
-        resetCooldowns()
 
         // 🔥 Stop background service
         val serviceIntent = Intent(application, com.cellshield.app.service.BTSDetectionService::class.java).apply {
