@@ -73,9 +73,23 @@ class BTSDetectionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START -> startDetection()
-            ACTION_STOP -> stopDetection()
+            ACTION_STOP -> {
+                stopDetection()
+                return START_NOT_STICKY
+            }
+            null -> {
+                // START_STICKY recreates the service with a null intent after
+                // process death. Re-enter foreground mode and start a fresh,
+                // explicitly bounded session instead of leaving an idle service.
+                android.util.Log.w("BTSDetectionService", "Service recreated by system; starting a new scan session")
+                startDetection()
+            }
+            else -> {
+                android.util.Log.w("BTSDetectionService", "Ignoring unknown service action: ${intent.action}")
+                return START_NOT_STICKY
+            }
         }
-        return START_STICKY // Restart service if killed
+        return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
