@@ -11,7 +11,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.cellshield.app.MainActivity
-import com.cellshield.app.R
 
 class BTSNotificationManager(private val context: Context) {
 
@@ -233,7 +232,7 @@ class BTSNotificationManager(private val context: Context) {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_LOW)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("CellShield Active")
-            .setContentText("Monitoring network for suspicious activity...")
+            .setContentText("Collecting cellular observations...")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true) // Can't be dismissed
             .setContentIntent(pendingIntent)
