@@ -270,7 +270,12 @@ class BTSDetectionService : Service() {
                 )
 
             } catch (e: SecurityException) {
-                android.util.Log.e("BTSDetectionService", "Permission denied", e)
+                android.util.Log.e("BTSDetectionService", "A required permission was revoked; stopping the scan session", e)
+                withContext(Dispatchers.Main) {
+                    stopDetection()
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 android.util.Log.e("BTSDetectionService", "Detection failed", e)
             }
