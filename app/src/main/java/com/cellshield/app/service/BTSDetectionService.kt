@@ -364,10 +364,38 @@ class BTSDetectionService : Service() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        // Best-effort recovery for service teardown paths that did not pass through
+        // ACTION_STOP. Android can still kill the process without calling onDestroy,
+        // so this is a fallback rather than a crash-proof persistence guarantee.
+        if (sessionStartedAt > 0L && !sessionSummarySaved) {
+            sessionSummarySaved = true
+            val endedAt = System.currentTimeMillis()
+            val durationSeconds = ((endedAt - sessionStartedAt).coerceAtLeast(0L)) / 1000L
+            val scans = detectionCount
+            val anomalyScans = anomalyScanCount
+            val threats = threatCount
+            val highestRisk = highestObservedRisk
+
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching {
+                    historyDao.insertEvent(
+                        DetectionEvent(
+                            title = "Scan session ended unexpectedly",
+                            details = "Duration: ${durationSeconds}s | Completed scans: $scans | Scans with anomaly indicators: $anomalyScans | Threat events: $threats | Highest observed risk score: $highestRisk. The service ended without a normal stop request. Anomaly indicators are not proof of a fake base station.",
+                            timestamp = endedAt,
+                            severity = "Info"
+                        )
+                    )
+                }.onFailure { error ->
+                    android.util.Log.e("BTSDetectionService", "Could not save teardown summary", error)
+                }
+            }
+        }
+
         isServiceRunning = false
         serviceJob?.cancel()
         serviceScope.cancel()
+        super.onDestroy()
         android.util.Log.d("BTSDetectionService", "Service destroyed")
     }
 }
