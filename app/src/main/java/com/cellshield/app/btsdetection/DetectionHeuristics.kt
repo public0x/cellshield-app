@@ -44,9 +44,7 @@ internal object DetectionHeuristics {
         var risk = 0
 
         val cells = observation.cells.filter { cell ->
-            cell.technology.uppercase() in supportedTechnologies &&
-                cell.cellId.isNotBlank() &&
-                cell.cellId.lowercase() != "unknown"
+            isUsableCellIdentity(cell.technology, cell.cellId)
         }
 
         if (cells.isEmpty()) {
@@ -112,5 +110,27 @@ internal object DetectionHeuristics {
             suspiciousCells = emptyList(),
             reasons = reasons
         )
+    }
+
+    /**
+     * Reject Android's unavailable identity sentinels and values outside the
+     * identifier width defined for each radio technology.
+     *
+     * LTE ECI and WCDMA UTRAN cell IDs are 28-bit; GSM cell IDs are 16-bit;
+     * NR NCI is 36-bit. Keep this validation independent of Android classes.
+     */
+    internal fun isUsableCellIdentity(technology: String, cellId: String): Boolean {
+        val normalizedTechnology = technology.uppercase()
+        if (normalizedTechnology !in supportedTechnologies) return false
+        val numericId = cellId.toLongOrNull() ?: return false
+        if (numericId < 0L) return false
+
+        val maximum = when (normalizedTechnology) {
+            "GSM" -> 65_535L
+            "WCDMA", "LTE" -> 268_435_455L
+            "NR" -> 68_719_476_735L
+            else -> return false
+        }
+        return numericId <= maximum
     }
 }
