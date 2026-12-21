@@ -14,7 +14,15 @@ polling interval to avoid unnecessarily aggressive telephony polling and battery
   with a null start intent, it starts a new session rather than remaining alive
   without a scan loop.
 - Unknown service actions are ignored and do not create a session.
-- If foreground promotion fails, the service does not mark itself as running.
+- Before starting or resuming, the service verifies that location and phone-state
+  permissions are still granted.
+- If permissions are missing or foreground promotion fails, the service exits
+  without marking itself as running or retaining a sticky restart request.
+- If a required permission is revoked during a scan, the service ends the session
+  instead of repeatedly polling and logging permission failures.
+- The session-start history write is awaited before the normal or best-effort
+  teardown summary write, preserving their logical order when storage remains
+  available.
 
 ## Persistence limits
 
