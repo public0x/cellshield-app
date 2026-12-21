@@ -393,15 +393,15 @@ fun HomeScreen(
                     scanning && currentResult == null -> Triple("Scanning...", Cyan, "Analyzing network...")
                     currentResult?.errorMessage != null -> Triple("Error", ErrorRed, currentResult.errorMessage ?: "Unknown error")
                     currentResult?.isThreats == true && currentResult.confidence == "HIGH" -> {
-                        Triple("HIGH RISK", ErrorRed, "Fake BTS detected with high confidence")
+                        Triple("HIGH RISK", ErrorRed, "High-risk anomaly observed — further validation required")
                     }
                     currentResult?.isThreats == true && currentResult.confidence == "MEDIUM" -> {
-                        Triple("MODERATE", Orange, "Suspicious activity detected")
+                        Triple("MODERATE", Orange, "Anomalous network indicators observed")
                     }
                     currentResult?.isThreats == true -> {
-                        Triple("LOW RISK", Orange, "Potential threat detected")
+                        Triple("LOW RISK", Orange, "Weak anomaly indicators observed")
                     }
-                    currentResult != null -> Triple("SAFE", Cyan, "No threats detected")
+                    currentResult != null -> Triple("NO STRONG INDICATORS", Cyan, "No strong indicators observed; this does not guarantee the network is safe")
                     else -> Triple("IDLE", LightBlue, "Enable scanning to monitor network")
                 }
             }
