@@ -85,7 +85,8 @@ fun DashboardScreen(
     val userPhone = "Local device"
     val userTelco = "Cellular network"
     val userPhotoUrl: String? = null
-    var scanning by remember { mutableStateOf(false) }
+    // Reconcile the dashboard toggle with a foreground service that may have been restarted by Android.
+    var scanning by remember { mutableStateOf(com.cellshield.app.service.BTSDetectionService.isRunning()) }
     val history by viewModel.historyEvents.collectAsStateWithLifecycle()
     val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
     val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
