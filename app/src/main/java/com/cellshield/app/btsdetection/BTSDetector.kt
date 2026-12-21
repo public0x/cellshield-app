@@ -166,8 +166,6 @@ class BTSDetector(private val context: Context) {
         val networkType = telephonyManager.networkType
         val is2G = networkType == TelephonyManager.NETWORK_TYPE_GPRS ||
             networkType == TelephonyManager.NETWORK_TYPE_EDGE ||
-            networkType == TelephonyManager.NETWORK_TYPE_CDMA ||
-            networkType == TelephonyManager.NETWORK_TYPE_1xRTT ||
             networkType == TelephonyManager.NETWORK_TYPE_IDEN ||
             networkType == TelephonyManager.NETWORK_TYPE_GSM
 
