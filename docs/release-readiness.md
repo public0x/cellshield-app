@@ -6,6 +6,7 @@ CellShield is currently a research prototype. A successful Gradle build and a wo
 
 - [ ] Run `./gradlew testDebugUnitTest`.
 - [ ] Run `./gradlew assembleDebug`.
+- [ ] Run `./gradlew assembleRelease` and confirm the unsigned release artifact builds.
 - [ ] Confirm GitHub Actions passes the same checks.
 - [ ] Install the APK on at least one physical Android 10+ device.
 - [ ] Confirm first-run permission explanations and denial/retry paths.
