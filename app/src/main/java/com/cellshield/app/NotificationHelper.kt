@@ -47,7 +47,7 @@ class NotificationHelper(private val context: Context) {
         val pendingIntent: PendingIntent = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
 
         val builder = NotificationCompat.Builder(context, HIGH_PRIORITY_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher) // Uses your app icon. (Ideally, create a dedicated white notification icon)
+            .setSmallIcon(android.R.drawable.stat_sys_warning) // System-provided monochrome status icon
             .setContentTitle(title)
             .setContentText(message)
             .setPriority(NotificationCompat.PRIORITY_HIGH) // For "heads-up"
