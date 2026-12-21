@@ -31,6 +31,8 @@ class BTSDetectionService : Service() {
     companion object {
         private const val CHANNEL_ID = "bts_detection_service"
         private const val NOTIFICATION_ID = 1000
+        private const val SESSION_PREFERENCES = "cellshield_scan_session"
+        private const val KEY_ACTIVE_SESSION_STARTED_AT = "active_session_started_at"
 
         const val ACTION_START = "ACTION_START"
         const val ACTION_STOP = "ACTION_STOP"
@@ -50,7 +52,7 @@ class BTSDetectionService : Service() {
     private lateinit var historyDao: com.cellshield.app.data.HistoryDao
 
     private var serviceJob: Job? = null
-    private var sessionStartJob: Job? = null
+    private var sessionStartJob: Deferred<Boolean>? = null
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     private var detectionCount = 0
@@ -109,6 +111,22 @@ class BTSDetectionService : Service() {
 
     private fun hasPhoneStatePermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+
+    private fun persistActiveSessionMarker(startedAt: Long): Boolean =
+        getSharedPreferences(SESSION_PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_ACTIVE_SESSION_STARTED_AT, startedAt)
+            .commit()
+
+    private fun clearActiveSessionMarker(expectedStartedAt: Long) {
+        val preferences = getSharedPreferences(SESSION_PREFERENCES, Context.MODE_PRIVATE)
+        if (preferences.getLong(KEY_ACTIVE_SESSION_STARTED_AT, 0L) != expectedStartedAt) {
+            return
+        }
+        if (!preferences.edit().remove(KEY_ACTIVE_SESSION_STARTED_AT).commit()) {
+            android.util.Log.e("BTSDetectionService", "Could not clear the persisted active-session marker")
+        }
+    }
 
     /**
      * Start continuous BTS detection in the foreground service.
@@ -169,10 +187,39 @@ class BTSDetectionService : Service() {
         isServiceRunning = true
         android.util.Log.d("BTSDetectionService", "Foreground promotion succeeded; starting scan session")
 
-        // Keep the start record job so normal shutdown can wait for it before
-        // inserting the matching summary record.
-        sessionStartJob = serviceScope.launch(Dispatchers.IO) {
-            runCatching {
+        // Recover a session left open by abrupt process death before replacing
+        // its marker with the new session. The scan loop waits for this sequence.
+        val previousSessionStartedAt = getSharedPreferences(
+            SESSION_PREFERENCES,
+            Context.MODE_PRIVATE
+        ).getLong(KEY_ACTIVE_SESSION_STARTED_AT, 0L)
+        val currentSessionStartedAt = sessionStartedAt
+
+        sessionStartJob = serviceScope.async(Dispatchers.IO) {
+            if (previousSessionStartedAt > 0L) {
+                val recovered = runCatching {
+                    historyDao.insertEvent(
+                        DetectionEvent(
+                            title = "Scan session interrupted",
+                            details = "A previous scan session started at $previousSessionStartedAt and ended without a recorded normal stop. Final counters are unavailable because the process ended before teardown could be persisted.",
+                            timestamp = System.currentTimeMillis(),
+                            severity = "Info"
+                        )
+                    )
+                }.onFailure { error ->
+                    android.util.Log.e("BTSDetectionService", "Could not recover the previous session record", error)
+                }.isSuccess
+
+                if (!recovered) return@async false
+                clearActiveSessionMarker(previousSessionStartedAt)
+            }
+
+            if (!persistActiveSessionMarker(currentSessionStartedAt)) {
+                android.util.Log.e("BTSDetectionService", "Could not persist the active-session marker")
+                return@async false
+            }
+
+            val startSaved = runCatching {
                 historyDao.insertEvent(
                     DetectionEvent(
                         title = "Scan session started",
@@ -182,10 +229,28 @@ class BTSDetectionService : Service() {
                 )
             }.onFailure { error ->
                 android.util.Log.e("BTSDetectionService", "Could not save session start", error)
+            }.isSuccess
+
+            if (!startSaved) {
+                clearActiveSessionMarker(currentSessionStartedAt)
             }
+            startSaved
         }
 
         serviceJob = serviceScope.launch {
+            val sessionReady = sessionStartJob?.await() == true
+            if (!sessionReady) {
+                android.util.Log.e("BTSDetectionService", "Session persistence could not be initialized; stopping without scanning")
+                isServiceRunning = false
+                sessionStartedAt = 0L
+                sessionSummarySaved = true
+                withContext(Dispatchers.Main) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+                return@launch
+            }
+
             while (isActive && isServiceRunning) {
                 try {
                     performDetection()
@@ -227,7 +292,7 @@ class BTSDetectionService : Service() {
                 val finalAnomalyScanCount = anomalyScanCount
                 val finalThreatCount = threatCount
                 val finalHighestRisk = highestObservedRisk
-                runCatching {
+                val summarySaved = runCatching {
                     historyDao.insertEvent(
                         DetectionEvent(
                             title = "Scan session summary",
@@ -238,7 +303,8 @@ class BTSDetectionService : Service() {
                     )
                 }.onFailure { error ->
                     android.util.Log.e("BTSDetectionService", "Could not save session summary", error)
-                }
+                }.isSuccess
+                if (summarySaved) clearActiveSessionMarker(sessionStartedAt)
                 withContext(Dispatchers.Main) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -465,7 +531,7 @@ class BTSDetectionService : Service() {
                 val anomalyScans = anomalyScanCount
                 val threats = threatCount
                 val highestRisk = highestObservedRisk
-                runCatching {
+                val summarySaved = runCatching {
                     historyDao.insertEvent(
                         DetectionEvent(
                             title = "Scan session ended unexpectedly",
@@ -476,7 +542,8 @@ class BTSDetectionService : Service() {
                     )
                 }.onFailure { error ->
                     android.util.Log.e("BTSDetectionService", "Could not save teardown summary", error)
-                }
+                }.isSuccess
+                if (summarySaved) clearActiveSessionMarker(sessionStartedAt)
             }
         }
 
