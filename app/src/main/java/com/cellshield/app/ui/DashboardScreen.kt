@@ -45,8 +45,6 @@ import com.cellshield.app.auth.AuthManager
 import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
-import com.cellshield.app.data.Review
-import com.cellshield.app.data.ReviewRepository
 import com.cellshield.app.ui.theme.Cyan
 import com.cellshield.app.ui.theme.ErrorRed
 import com.cellshield.app.ui.theme.LightBlue
@@ -107,7 +105,6 @@ fun DashboardScreen(
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     val mapAlerts by viewModel.mapAlerts.collectAsStateWithLifecycle()
     val history by viewModel.historyEvents.collectAsStateWithLifecycle()
-    val reviews by viewModel.reviews.collectAsStateWithLifecycle()
     val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
     val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
 
@@ -195,16 +192,6 @@ fun DashboardScreen(
                     onScanToggled = { scanning = it },
                     trends = trends,
                     latestEvent = latestEvent,
-                    reviews = reviews,
-                    onAddReview = { text, rating, done ->
-                        val uid = AuthManager.getCurrentUserId()
-                        val name = AuthManager.getCurrentUserName() ?: userProfile?.name ?: "Anonymous"
-                        if (uid == null) {
-                            done(false, "Not logged in"); return@HomeScreen
-                        }
-                        val review = Review(userId = uid, name = name, text = text, rating = rating)
-                        ReviewRepository.addReview(review) { success, error -> done(success, error) }
-                    },
                     viewModel = viewModel // ✅ Pass viewModel
                 )
                 1 -> AlertsScreen(alerts = alerts)
@@ -256,12 +243,9 @@ fun HomeScreen(
     onScanToggled: (Boolean) -> Unit,
     trends: List<DailyTrend>,
     latestEvent: DetectionEvent?,
-    reviews: List<Review>,
-    onAddReview: (text: String, rating: Int, (Boolean, String?) -> Unit) -> Unit,
     viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
 ) {
     val context = LocalContext.current
-    var showAddReviewDialog by remember { mutableStateOf(false) }
     var showBatteryWarningDialog by remember { mutableStateOf(false) }
     var showCountermeasuresDialog by remember { mutableStateOf(false) }
 
@@ -614,74 +598,7 @@ fun HomeScreen(
             }
         }
 
-        // User Feedback
-        item {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("User Feedback", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
-                    TextButton(onClick = { showAddReviewDialog = true }) {
-                        Text("Add Review >", color = Cyan)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                if (reviews.isEmpty()) {
-                    UserFeedbackItem(name = "John Doe", review = "Very helpful in detecting unauthorized stations!", rating = 5)
-                    Spacer(Modifier.height(8.dp))
-                    UserFeedbackItem(name = "Jane Smith", review = "The alerts are timely and accurate.", rating = 5)
-                } else {
-                    reviews.forEach { r ->
-                        UserFeedbackItem(name = r.name, review = r.text, rating = r.rating)
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
-        }
-    }
-
-    // Add Review Dialog
-    if (showAddReviewDialog) {
-        var reviewText by remember { mutableStateOf("") }
-        var rating by remember { mutableStateOf(5) }
-        AlertDialog(
-            onDismissRequest = { showAddReviewDialog = false },
-            title = { Text("Add Review") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = reviewText,
-                        onValueChange = { reviewText = it },
-                        label = { Text("Your review") }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Rating:")
-                        Spacer(Modifier.width(8.dp))
-                        RatingDropdown(selected = rating, onSelect = { rating = it })
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (reviewText.isBlank()) {
-                        Toast.makeText(context, "Please enter review text", Toast.LENGTH_SHORT).show()
-                        return@TextButton
-                    }
-                    onAddReview(reviewText, rating) { success, error ->
-                        if (!success) Toast.makeText(context, error ?: "Failed to add review", Toast.LENGTH_SHORT).show()
-                    }
-                    showAddReviewDialog = false
-                }) { Text("Submit") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddReviewDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
+        // Community reviews were removed in offline-only mode.
     // Battery Warning Dialog
     if (showBatteryWarningDialog) {
         AlertDialog(
