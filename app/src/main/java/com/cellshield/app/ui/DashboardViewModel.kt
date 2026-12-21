@@ -13,7 +13,6 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import com.cellshield.app.MainApplication
 import com.cellshield.app.btsdetection.BTSDetector
 import com.cellshield.app.btsdetection.DetectionResult
-import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,14 +106,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
     val latestEvent = historyDao.getLatestEvent()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    // --- Alerts (Firestore + Local) - User's alerts only ---
-    private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
-    val alerts: StateFlow<List<Alert>> = _alerts
-
-    // --- Map Alerts (Firestore) - All users' alerts for heatmap ---
-    private val _mapAlerts = MutableStateFlow<List<Alert>>(emptyList())
-    val mapAlerts: StateFlow<List<Alert>> = _mapAlerts
 
 
     init {
