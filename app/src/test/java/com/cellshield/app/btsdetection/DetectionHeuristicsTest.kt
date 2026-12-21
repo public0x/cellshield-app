@@ -79,4 +79,41 @@ class DetectionHeuristicsTest {
         assertEquals(1, result.riskLevel)
         assertFalse(result.isDowngrade)
     }
+
+    @Test
+    fun unavailableSentinelSignalIsNotTreatedAsVeryStrong() {
+        val result = DetectionHeuristics.evaluate(
+            DetectionObservation("50212", "50212", false, listOf(cell(signalDbm = Int.MAX_VALUE)), listOf(1))
+        )
+        assertEquals(0, result.riskLevel)
+        assertFalse(result.reasons.any { it.contains("Very strong signal") })
+    }
+
+    @Test
+    fun invalidCellRecordsDoNotCreateAnAssessment() {
+        val result = DetectionHeuristics.evaluate(
+            DetectionObservation(
+                "50212", "50212", false,
+                listOf(cell(technology = "UNKNOWN"), cell().copy(cellId = "unknown")),
+                listOf(1)
+            )
+        )
+        assertEquals(0, result.riskLevel)
+        assertTrue(result.reasons.any { it.contains("inconclusive") })
+        assertTrue(result.suspiciousCells.isEmpty())
+    }
+
+    @Test
+    fun repeatedWeakIndicatorsRemainCappedAndNeverLabelCells() {
+        val result = DetectionHeuristics.evaluate(
+            DetectionObservation(
+                "50212", "50212", true,
+                listOf(cell("LTE"), cell("GSM")),
+                listOf(1, 5, 1, 5, 1, 5)
+            )
+        )
+        assertEquals(2, result.riskLevel)
+        assertFalse(result.isDowngrade)
+        assertTrue(result.suspiciousCells.isEmpty())
+    }
 }
