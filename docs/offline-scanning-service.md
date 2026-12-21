@@ -55,3 +55,11 @@ The service records observation counts and weak anomaly indicators only.
 A scan count is the number of scan attempts completed by CellShield; it is not
 the number of towers, unique cells, or confirmed threats. Public Android
 telephony observations do not independently prove a fake base station.
+
+The 2G-with-LTE/5G indicator is counted only when Android reports a valid
+serving-network operator and at least one visible LTE/NR cell with the same
+operator identity. A visible higher-generation cell from another operator, or
+one with a missing operator identity, is recorded as context but does not raise
+the risk score. This reduces false positives at the cost of missing some
+potentially relevant observations when Android omits PLMN data. Even a
+same-operator match remains a weak indicator, not proof of a forced downgrade.
