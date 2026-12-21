@@ -40,6 +40,9 @@ interface HistoryDao {
     @Query("SELECT * FROM detection_history WHERE timestamp BETWEEN :startDate AND :endDate ORDER BY timestamp DESC")
     suspend fun getEventsForExport(startDate: Long, endDate: Long): List<DetectionEvent>
 
+    @Query("DELETE FROM detection_history")
+    suspend fun clearHistory()
+
 }
 
 // --- DATABASE ---
