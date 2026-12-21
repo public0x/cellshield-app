@@ -23,12 +23,9 @@ data class DetectionEvent(
     val severity: String,
     // --- NEW FIELDS ---
     val towerId: String? = null,
-    val signalStrength: Int? = null, // e.g., in dBm
-    val location: String? = null // e.g., "Lat/Lng: 5.4, 100.3"
+    val signalStrength: Int? = null,
+    val location: String? = null // Legacy schema field; current scanner leaves it null.
 )
-
-// --- DATA CLASS FOR TRENDS ---
-data class DailyTrend(val day: String, val count: Int)
 
 // --- DAO (Data Access Object) ---
 // This interface defines how you interact with the database.
@@ -43,19 +40,9 @@ interface HistoryDao {
     @Query("SELECT * FROM detection_history WHERE timestamp BETWEEN :startDate AND :endDate ORDER BY timestamp DESC")
     suspend fun getEventsForExport(startDate: Long, endDate: Long): List<DetectionEvent>
 
-    // --- NEW QUERIES ---
-    @Query("""
-        SELECT COUNT(*) as count, strftime('%Y-%m-%d', timestamp / 1000, 'unixepoch') as day
-        FROM detection_history
-        WHERE severity = 'High' 
-        GROUP BY day
-        ORDER BY timestamp DESC
-        LIMIT 7
-    """)
-    fun getDetectionTrends(): Flow<List<DailyTrend>>
+    @Query("DELETE FROM detection_history")
+    suspend fun clearHistory()
 
-    @Query("SELECT * FROM detection_history ORDER BY timestamp DESC LIMIT 1")
-    fun getLatestEvent(): Flow<DetectionEvent?>
 }
 
 // --- DATABASE ---

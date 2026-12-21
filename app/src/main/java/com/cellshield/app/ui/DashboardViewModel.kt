@@ -5,20 +5,13 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.telephony.TelephonyManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.cellshield.app.MainApplication
-import com.cellshield.app.btsdetection.BTSDetector
 import com.cellshield.app.btsdetection.DetectionResult
-import com.cellshield.app.data.Alert
-import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
-import com.cellshield.app.data.Review
-import com.cellshield.app.data.ReviewRepository
-import com.google.firebase.firestore.Query
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +25,6 @@ import android.graphics.pdf.PdfDocument
 import android.graphics.Paint
 import android.graphics.Typeface
 import java.io.FileOutputStream
-import java.util.Calendar
 
 class DashboardViewModel(private val application: Application) : ViewModel() {
 
@@ -49,88 +41,25 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
     private val _detectionStatus = MutableStateFlow("Idle")
     val detectionStatus: StateFlow<String> = _detectionStatus
 
-    // 🔥 NEW: Cooldown management to prevent spam
-    private var lastAlertShownTime = 0L
-    private var lastCountermeasuresShownTime = 0L
-    private val ALERT_COOLDOWN_MS = 60000L // 1 minute between alerts
-    private val COUNTERMEASURES_COOLDOWN_MS = 120000L // 2 minutes between countermeasures dialogs
-
-    private val _shouldShowCountermeasures = MutableStateFlow(false)
-    val shouldShowCountermeasures: StateFlow<Boolean> = _shouldShowCountermeasures
-
-    /**
-     * Check if we should show countermeasures dialog (respects cooldown)
-     */
-    fun checkAndTriggerCountermeasures(result: DetectionResult): Boolean {
-        val currentTime = System.currentTimeMillis()
-        val timeSinceLastShown = currentTime - lastCountermeasuresShownTime
-
-        android.util.Log.d("DashboardViewModel", "checkAndTriggerCountermeasures called:")
-        android.util.Log.d("DashboardViewModel", "  - isThreats: ${result.isThreats}")
-        android.util.Log.d("DashboardViewModel", "  - riskLevel: ${result.riskLevel}")
-        android.util.Log.d("DashboardViewModel", "  - confidence: ${result.confidence}")
-        android.util.Log.d("DashboardViewModel", "  - timeSinceLastShown: ${timeSinceLastShown}ms")
-        android.util.Log.d("DashboardViewModel", "  - cooldown: ${COUNTERMEASURES_COOLDOWN_MS}ms")
-
-        if (result.isThreats &&
-            (result.riskLevel >= 5 || result.confidence != "LOW") &&
-            timeSinceLastShown > COUNTERMEASURES_COOLDOWN_MS) {
-
-            lastCountermeasuresShownTime = currentTime
-            _shouldShowCountermeasures.value = true
-            android.util.Log.d("DashboardViewModel", "✅ Triggering countermeasures dialog!")
-            return true
-        }
-
-        android.util.Log.d("DashboardViewModel", "❌ Countermeasures NOT triggered")
-        return false
-    }
-
-    /**
-     * User dismissed the countermeasures dialog
-     */
-    fun dismissCountermeasures() {
-        _shouldShowCountermeasures.value = false
-    }
-
-    /**
-     * Reset cooldowns (e.g., when user stops scanning)
-     */
-    fun resetCooldowns() {
-        lastAlertShownTime = 0L
-        lastCountermeasuresShownTime = 0L
-        _shouldShowCountermeasures.value = false
-    }
-
     // ============ EXISTING FLOWS ============
     val historyEvents = historyDao.getAllEvents()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val detectionTrends = historyDao.getDetectionTrends()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList<DailyTrend>())
-
-    val latestEvent = historyDao.getLatestEvent()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-
-    // --- Alerts (Firestore + Local) - User's alerts only ---
-    private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
-    val alerts: StateFlow<List<Alert>> = _alerts
-
-    // --- Map Alerts (Firestore) - All users' alerts for heatmap ---
-    private val _mapAlerts = MutableStateFlow<List<Alert>>(emptyList())
-    val mapAlerts: StateFlow<List<Alert>> = _mapAlerts
-
-    // --- Reviews (Firestore) ---
-    private val _reviews = MutableStateFlow<List<Review>>(emptyList())
-    val reviews: StateFlow<List<Review>> = _reviews
-
     init {
-        listenForAlerts()
-        listenForMapAlerts()
-        listenForReviews()
-
-        // 🔥 Listen for detection results from background service
+        // The foreground service owns scanning across Activity/ViewModel recreation.
+        // Restore the UI state from its process-local status when this ViewModel is created.
+        syncScanningState()
         listenToDetectionResults()
+    }
+
+    fun syncScanningState() {
+        val running = com.cellshield.app.service.BTSDetectionService.isRunning()
+        _isScanning.value = running
+        if (running && _detectionStatus.value == "Idle") {
+            _detectionStatus.value = "Monitoring cellular network"
+        } else if (!running && _detectionStatus.value == "Monitoring cellular network") {
+            _detectionStatus.value = "Idle"
+        }
     }
 
     /**
@@ -143,18 +72,30 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
 
                 // Update current result for UI
                 _currentDetectionResult.value = result
+                if (result.errorMessage != null &&
+                    !com.cellshield.app.service.BTSDetectionService.isRunning()
+                ) {
+                    _isScanning.value = false
+                }
 
                 // Update status
                 _detectionStatus.value = when {
-                    result.errorMessage != null -> "Error: ${result.errorMessage}"
-                    result.isThreats -> "⚠️ High-risk anomaly detected"
-                    result.riskLevel > 0 -> "⚠️ Anomaly observed — further validation needed"
-                    else -> "No strong indicators observed"
+                    result.errorMessage != null -> "Observation error: ${result.errorMessage}"
+                    result.cellCount == 0 -> "Insufficient cell data; assessment is inconclusive"
+                    result.riskLevel > 0 -> "Weak network indicators observed; review the context"
+                    else -> "No weak indicators in the available observations"
                 }
 
-                // 🔥 Check if we should trigger countermeasures (respects cooldown)
-                checkAndTriggerCountermeasures(result)
             }
+        }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { historyDao.clearHistory() }
+                .onFailure { error ->
+                    android.util.Log.e("DashboardViewModel", "Could not clear local history", error)
+                }
         }
     }
 
@@ -193,7 +134,8 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
             android.util.Log.d("DashboardViewModel", "Background service start command sent")
         } catch (e: Exception) {
             android.util.Log.e("DashboardViewModel", "Error starting service", e)
-            _detectionStatus.value = "Error: ${e.message}"
+            _isScanning.value = false
+            _detectionStatus.value = "Unable to start scanning: ${e.message ?: "Unknown error"}"
         }
     }
 
@@ -207,14 +149,16 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
         _detectionStatus.value = "Idle"
         _currentDetectionResult.value = null
 
-        // 🔥 Reset cooldowns when scanning stops
-        resetCooldowns()
-
         // 🔥 Stop background service
         val serviceIntent = Intent(application, com.cellshield.app.service.BTSDetectionService::class.java).apply {
             action = com.cellshield.app.service.BTSDetectionService.ACTION_STOP
         }
-        application.stopService(serviceIntent)
+        // Deliver ACTION_STOP so the service can persist its session summary
+        // before shutting down. stopService() would bypass onStartCommand().
+        // Always deliver ACTION_STOP through onStartCommand. This also covers
+        // the short window where a start request has been sent but the service
+        // has not yet marked itself running.
+        application.startService(serviceIntent)
 
         android.util.Log.d("DashboardViewModel", "Background service stop command sent")
     }
@@ -243,7 +187,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                         appendLine("Details: ${event.details}")
                         event.towerId?.let { appendLine("Tower ID: $it") }
                         event.signalStrength?.let { appendLine("Signal: $it dBm") }
-                        event.location?.let { appendLine("Location: $it") }
                         appendLine("--------------------")
                     }
                 }
@@ -376,12 +319,6 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
                         yPosition += 15f
                     }
 
-                    // Location
-                    event.location?.let {
-                        canvas.drawText("Location: $it", margin.toFloat(), yPosition, bodyPaint)
-                        yPosition += 15f
-                    }
-
                     // Separator
                     yPosition += 5f
                     canvas.drawLine(margin.toFloat(), yPosition, (pageWidth - margin).toFloat(), yPosition, bodyPaint)
@@ -411,58 +348,11 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
         }
     }
 
-    private fun listenForAlerts() {
-        val currentUserId = com.cellshield.app.auth.AuthManager.getCurrentUserId() ?: "anonymous"
-
-        com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("alerts")
-            .orderBy("timestamp", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) { return@addSnapshotListener }
-
-                if (snapshot != null && !snapshot.isEmpty) {
-                    val allAlerts = snapshot.toObjects(Alert::class.java)
-
-                    // Calculate today's start time (midnight)
-                    val todayStart = Calendar.getInstance().apply {
-                        set(Calendar.HOUR_OF_DAY, 0)
-                        set(Calendar.MINUTE, 0)
-                        set(Calendar.SECOND, 0)
-                        set(Calendar.MILLISECOND, 0)
-                    }.timeInMillis
-
-                    // Filter to show only current user's alerts from today
-                    val myTodayAlerts = allAlerts.filter { alert ->
-                        alert.userId == currentUserId && alert.timestamp >= todayStart
-                    }
-
-                    _alerts.value = myTodayAlerts
-                }
-            }
-    }
-
-    private fun listenForMapAlerts() {
-        com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("alerts")
-            .orderBy("timestamp", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) { return@addSnapshotListener }
-
-                if (snapshot != null && !snapshot.isEmpty) {
-                    // All users' alerts for community heatmap
-                    val allAlerts = snapshot.toObjects(Alert::class.java)
-                    _mapAlerts.value = allAlerts
-                }
-            }
-    }
-
-    private fun listenForReviews() {
-        ReviewRepository.listenForReviews { list ->
-            _reviews.value = list
-        }
-    }
-
     override fun onCleared() {
+        // The foreground service owns the scan lifecycle, not this UI ViewModel.
+        // Clearing the ViewModel (for example during Activity recreation) must not
+        // silently stop an active scan or discard its session summary.
         super.onCleared()
-        stopScanning()
     }
 
     companion object {

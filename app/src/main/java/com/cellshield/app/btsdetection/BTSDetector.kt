@@ -2,40 +2,18 @@ package com.cellshield.app.btsdetection
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.telephony.*
-import androidx.annotation.RequiresApi
-import java.text.SimpleDateFormat
-import java.util.*
-import kotlin.collections.HashSet
-import kotlin.math.abs
 
 /**
- * Core BTS Detection Engine
- * Analyzes cellular network behavior to detect fake base stations
+ * On-device adapter for Android cellular observations.
+ *
+ * The current public-API rules produce weak anomaly indicators only. They do not
+ * independently confirm a fake base station or identify a particular cell as fake.
  */
-class BTSDetector(private val context: Context) {
+class BTSDetector(@Suppress("UNUSED_PARAMETER") context: Context) {
 
-    // Detection data
-    private val suspiciousCells = HashSet<String>()
-    private var alertCount = 0
     private val cellHistory = mutableListOf<CellEvent>()
-    private var consecutiveSuspiciousCount = 0
-
-    // Configuration - Tune these values for your region
-    companion object {
-        // Detection thresholds
-        private const val MIN_CONSECUTIVE_ALERTS = 3 //test:1 , normal: 3
-        private const val SIGNAL_STRENGTH_THRESHOLD = -60// dBm test:-100, normal: 60
-        private const val MAX_CELLS_NORMAL = 5 //test:2, normal: 5
-        private const val MIN_REGISTERED_CELLS = 1
-
-        // Known legitimate operators - ADD YOUR LOCAL CARRIERS HERE
-        private val KNOWN_OPERATORS = setOf(
-            // Malaysia Known Carriers
-           "50210", "50214", "50218", "502152", "50212", "50219", "50213", "50216", "502156", "502151", "502155", "50220", "50217", "502154", "50211",
-            "502157", "502150", "502153", "502152", "50201"
-        )
-    }
 
     /**
      * Main detection method - analyzes current network state
@@ -43,41 +21,42 @@ class BTSDetector(private val context: Context) {
      */
     fun detectFakeBTS(telephonyManager: TelephonyManager): DetectionResult {
         try {
-            val cellInfoList = telephonyManager.allCellInfo
+            val rawCellInfoList = telephonyManager.allCellInfo
+            val nowElapsedNanos = SystemClock.elapsedRealtimeNanos()
+            val freshCellInfoList = rawCellInfoList?.filter { cellInfo ->
+                val timestampNanos = cellInfo.timeStamp
+                val ageMillis = if (timestampNanos <= 0L || timestampNanos > nowElapsedNanos) {
+                    -1L
+                } else {
+                    (nowElapsedNanos - timestampNanos) / 1_000_000L
+                }
+                CellObservationFreshness.isFresh(ageMillis)
+            }
             val simOperator = telephonyManager.simOperator ?: "Unknown"
             val networkOperator = telephonyManager.networkOperator ?: "Unknown"
 
             val enhancedResult = performEnhancedDetection(
                 telephonyManager,
-                cellInfoList,
+                freshCellInfoList,
                 simOperator,
                 networkOperator
             )
 
-            val shouldAlert = isHighConfidenceDetection(enhancedResult)
-
-            if (shouldAlert) {
-                consecutiveSuspiciousCount++
-                if (consecutiveSuspiciousCount >= MIN_CONSECUTIVE_ALERTS) {
-                    alertCount++
-                }
-            } else {
-                consecutiveSuspiciousCount = 0
-            }
-
+            // No public-API heuristic in this prototype is validated strongly
+            // enough to classify an observation as a confirmed fake base station.
             return DetectionResult(
-                isThreats = shouldAlert,
+                isThreats = false,
                 riskLevel = enhancedResult.riskLevel,
-                confidence = getConfidenceLevel(),
+                confidence = "LOW",
                 suspiciousCells = enhancedResult.suspiciousCells.toList(),
                 detectionReasons = enhancedResult.detectionReasons,
                 isDowngrade = enhancedResult.isDowngrade,
-                cellCount = cellInfoList?.size ?: 0,
-                registeredCellCount = cellInfoList?.count { it.isRegistered } ?: 0,
-                alertCount = alertCount,
+                cellCount = enhancedResult.observedCellCount,
+                registeredCellCount = enhancedResult.registeredCellCount,
+                alertCount = 0,
                 simOperator = simOperator,
                 networkOperator = networkOperator,
-                cellDetails = parseCellDetails(cellInfoList)
+                cellDetails = parseCellDetails(freshCellInfoList)
             )
         } catch (e: SecurityException) {
             return DetectionResult(
@@ -109,9 +88,6 @@ class BTSDetector(private val context: Context) {
         }
 
         val now = System.currentTimeMillis()
-        cellHistory.add(CellEvent(now, cellInfoList.size, 0))
-        cellHistory.removeAll { now - it.timestamp > 30_000L }
-
         val observations = cellInfoList.mapNotNull { cellInfo ->
             try {
                 val (technology, cellId, operator, signalDbm) = when (cellInfo) {
@@ -150,18 +126,25 @@ class BTSDetector(private val context: Context) {
                     cellId = cellId,
                     operator = operator.takeIf { it.length >= 5 },
                     isRegistered = cellInfo.isRegistered,
-                    signalDbm = signalDbm.toIntOrNull()
+                    signalDbm = signalDbm.toIntOrNull()?.takeIf { it in -160..-1 }
                 )
             } catch (_: SecurityException) {
                 null
             }
         }
 
+        // Track only supported records with usable identities. Android can
+        // include unavailable/sentinel records in allCellInfo; counting those
+        // would make ordinary API omissions look like radio-environment churn.
+        result.observedCellCount = observations.size
+        result.registeredCellCount = observations.count { it.isRegistered }
+
+        cellHistory.add(CellEvent(now, observations.size))
+        cellHistory.removeAll { now - it.timestamp > 30_000L }
+
         val networkType = telephonyManager.networkType
         val is2G = networkType == TelephonyManager.NETWORK_TYPE_GPRS ||
             networkType == TelephonyManager.NETWORK_TYPE_EDGE ||
-            networkType == TelephonyManager.NETWORK_TYPE_CDMA ||
-            networkType == TelephonyManager.NETWORK_TYPE_1xRTT ||
             networkType == TelephonyManager.NETWORK_TYPE_IDEN ||
             networkType == TelephonyManager.NETWORK_TYPE_GSM
 
@@ -182,30 +165,17 @@ class BTSDetector(private val context: Context) {
         return result
     }
 
-    private fun isHighConfidenceDetection(result: EnhancedDetectionResult): Boolean {
-        val riskThreshold = 5 //test: 2, normal: 5
-        val minimumReasons = 2 //test:1, normal: 2
-
-        return (result.riskLevel >= riskThreshold) ||
-                (result.detectionReasons.size >= minimumReasons && result.riskLevel >= 3)
-    }
-
-    private fun getConfidenceLevel(): String {
-        return when {
-            consecutiveSuspiciousCount >= MIN_CONSECUTIVE_ALERTS -> "HIGH"
-            consecutiveSuspiciousCount >= 1 -> "MEDIUM"
-            else -> "LOW"
-        }
-    }
-
     private fun parseCellDetails(cellInfoList: List<CellInfo>?): List<CellDetail> {
         if (cellInfoList == null) return emptyList()
 
-        return cellInfoList.mapIndexed { index, cellInfo ->
+        return cellInfoList.mapIndexedNotNull { index, cellInfo ->
             try {
                 when (cellInfo) {
                     is CellInfoLte -> {
                         val identity = cellInfo.cellIdentity
+                        if (!DetectionHeuristics.isUsableCellIdentity("LTE", identity.ci.toString())) {
+                            return@mapIndexedNotNull null
+                        }
                         val signal = cellInfo.cellSignalStrength
                         CellDetail(
                             index = index + 1,
@@ -221,6 +191,9 @@ class BTSDetector(private val context: Context) {
                     is CellInfoNr -> {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                             val identity = cellInfo.cellIdentity as? CellIdentityNr
+                            if (identity == null || !DetectionHeuristics.isUsableCellIdentity("NR", identity.nci.toString())) {
+                                return@mapIndexedNotNull null
+                            }
                             val signal = cellInfo.cellSignalStrength as? CellSignalStrengthNr
                             CellDetail(
                                 index = index + 1,
@@ -238,6 +211,9 @@ class BTSDetector(private val context: Context) {
                     }
                     is CellInfoGsm -> {
                         val identity = cellInfo.cellIdentity
+                        if (!DetectionHeuristics.isUsableCellIdentity("GSM", identity.cid.toString())) {
+                            return@mapIndexedNotNull null
+                        }
                         val signal = cellInfo.cellSignalStrength
                         CellDetail(
                             index = index + 1,
@@ -252,6 +228,9 @@ class BTSDetector(private val context: Context) {
                     }
                     is CellInfoWcdma -> {
                         val identity = cellInfo.cellIdentity
+                        if (!DetectionHeuristics.isUsableCellIdentity("WCDMA", identity.cid.toString())) {
+                            return@mapIndexedNotNull null
+                        }
                         val signal = cellInfo.cellSignalStrength
                         CellDetail(
                             index = index + 1,
@@ -264,22 +243,17 @@ class BTSDetector(private val context: Context) {
                             additionalInfo = "LAC: ${identity.lac}"
                         )
                     }
-                    else -> CellDetail(index + 1, "Unknown", cellInfo.isRegistered)
+                    else -> null
                 }
             } catch (e: Exception) {
-                CellDetail(index + 1, "Error", false, errorMessage = e.message)
+                android.util.Log.w("BTSDetector", "Could not parse cell detail at index $index", e)
+                null
             }
         }
     }
 
-    fun resetAlertCount() {
-        alertCount = 0
-    }
-
     fun clearHistory() {
         cellHistory.clear()
-        suspiciousCells.clear()
-        consecutiveSuspiciousCount = 0
     }
 }
 
@@ -314,20 +288,14 @@ data class CellDetail(
 
 internal data class EnhancedDetectionResult(
     var riskLevel: Int = 0,
+    var observedCellCount: Int = 0,
+    var registeredCellCount: Int = 0,
     var isDowngrade: Boolean = false,
     val suspiciousCells: MutableSet<String> = mutableSetOf(),
     val detectionReasons: MutableList<String> = mutableListOf()
-) {
-    fun combineWith(other: EnhancedDetectionResult) {
-        this.riskLevel += other.riskLevel
-        this.isDowngrade = this.isDowngrade || other.isDowngrade
-        this.suspiciousCells.addAll(other.suspiciousCells)
-        this.detectionReasons.addAll(other.detectionReasons)
-    }
-}
+)
 
 internal data class CellEvent(
     val timestamp: Long,
-    val cellCount: Int,
-    val suspiciousCount: Int
+    val cellCount: Int
 )

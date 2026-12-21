@@ -2,16 +2,13 @@ package com.cellshield.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -19,1019 +16,614 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
-import coil.compose.AsyncImage
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieCompositionSpec
-import com.airbnb.lottie.compose.LottieConstants
-import com.airbnb.lottie.compose.rememberLottieComposition
 import com.cellshield.app.BuildConfig
-import com.cellshield.app.R
-import com.cellshield.app.Screen
-import com.cellshield.app.auth.AuthManager
-import com.cellshield.app.data.Alert
-import com.cellshield.app.data.DailyTrend
+import com.cellshield.app.NotificationHelper
+import com.cellshield.app.btsdetection.DetectionResult
 import com.cellshield.app.data.DetectionEvent
-import com.cellshield.app.data.Review
-import com.cellshield.app.data.ReviewRepository
-import com.cellshield.app.ui.theme.Cyan
-import com.cellshield.app.ui.theme.ErrorRed
-import com.cellshield.app.ui.theme.LightBlue
-import com.cellshield.app.ui.theme.SurfaceBlue
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapEffect
-import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
-import com.google.android.gms.tasks.CancellationTokenSource
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.heatmaps.HeatmapTileProvider
-import com.google.maps.android.heatmaps.WeightedLatLng
-import com.google.android.gms.maps.model.TileOverlayOptions
-import kotlinx.coroutines.delay
+import com.cellshield.app.util.rememberBTSPermissionsState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
-import android.Manifest
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
-import com.cellshield.app.util.rememberBTSPermissionsState
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.foundation.clickable
-import com.cellshield.app.btsdetection.DetectionResult
-import com.cellshield.app.util.BTSPermissionsState
+
+private enum class DashboardTab(val label: String) {
+    OVERVIEW("Overview"),
+    NETWORK("Network"),
+    HISTORY("History"),
+    SETTINGS("Settings")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
-    navController: NavController,
+    @Suppress("UNUSED_PARAMETER") navController: NavController,
     viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
 ) {
-    var selectedItem by remember { mutableStateOf(0) }
-    val navItems = listOf("Home", "Alerts", "Map", "History", "Settings")
-    val icons = listOf(
-        Icons.Filled.Home,
-        Icons.Filled.Notifications,
-        Icons.Filled.Map,
-        Icons.Filled.History,
-        Icons.Filled.Settings
-    )
-
-    val userProfile by AuthManager.userProfileState.collectAsStateWithLifecycle()
-    val userPhone = userProfile?.phone ?: "N/A"
-    val userTelco = userProfile?.telco ?: "N/A"
-    val userPhotoUrl = userProfile?.photoUrl ?: AuthManager.getCurrentUserPhoto()
-    var scanning by remember { mutableStateOf(false) }
-    val alerts by viewModel.alerts.collectAsStateWithLifecycle()
-    val mapAlerts by viewModel.mapAlerts.collectAsStateWithLifecycle()
-    val history by viewModel.historyEvents.collectAsStateWithLifecycle()
-    val reviews by viewModel.reviews.collectAsStateWithLifecycle()
-    val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
-    val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
-
-    // ✅ ADD PERMISSIONS HANDLING
     val context = LocalContext.current
-    var showPermissionsDialog by remember { mutableStateOf(false) }
-    val permissionsState = rememberBTSPermissionsState { granted: Boolean ->
-        if (granted) {
-            Toast.makeText(context, "Permissions granted. You can now start scanning.", Toast.LENGTH_SHORT).show()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val result by viewModel.currentDetectionResult.collectAsStateWithLifecycle()
+    val status by viewModel.detectionStatus.collectAsStateWithLifecycle()
+    val history by viewModel.historyEvents.collectAsStateWithLifecycle()
+    val permissions = rememberBTSPermissionsState { granted ->
+        val message = if (granted) {
+            "Permissions granted. You can now start monitoring."
         } else {
-            // Check specifically what was denied
-            val notificationsDenied = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) != PackageManager.PERMISSION_GRANTED
-            } else {
-                false
-            }
-
-            if (notificationsDenied) {
-                Toast.makeText(
-                    context,
-                    "Notifications denied - you'll only see in-app alerts",
-                    Toast.LENGTH_LONG
-                ).show()
-            } else {
-                Toast.makeText(
-                    context,
-                    "Location/Phone permissions required for detection",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
+            "Location and phone-state permissions are required for cellular observations."
         }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 
-    // Check permissions before scanning
-    LaunchedEffect(scanning) {
-        if (scanning && !permissionsState.hasPermissions) {
-            scanning = false
-            showPermissionsDialog = true
+    var selectedTab by remember { mutableStateOf(DashboardTab.OVERVIEW) }
+    var showStartConfirmation by remember { mutableStateOf(false) }
+    var showResponseGuide by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.syncScanningState()
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Scaffold(
-        modifier = Modifier.navigationBarsPadding(),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(navItems[selectedItem], color = Color.White) },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            CenterAlignedTopAppBar(
+                title = {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "CELLSHIELD",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                                                    )
+                        Text(
+                            "ON-DEVICE CELLULAR MONITOR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                navigationIcon = {
+                    Icon(
+                        Icons.Filled.Shield,
+                        contentDescription = "CellShield",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 18.dp).size(24.dp)
+                    )
+                },
+                actions = {
+                    Text(
+                        "LOCAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(end = 18.dp)
+                    )
+                },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = SurfaceBlue) {
-                navItems.forEachIndexed { index, item ->
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                DashboardTab.entries.forEach { tab ->
+                    val icon = when (tab) {
+                        DashboardTab.OVERVIEW -> Icons.Filled.Home
+                        DashboardTab.NETWORK -> Icons.Filled.SignalCellularAlt
+                        DashboardTab.HISTORY -> Icons.Filled.History
+                        DashboardTab.SETTINGS -> Icons.Filled.Settings
+                    }
                     NavigationBarItem(
-                        icon = {
-                            Icon(
-                                icons[index],
-                                contentDescription = item,
-                                tint = if (selectedItem == index) Cyan else LightBlue
-                            )
-                        },
-                        label = { Text(item, color = if (selectedItem == index) Cyan else LightBlue) },
-                        selected = selectedItem == index,
-                        onClick = { selectedItem = index }
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     )
                 }
             }
         }
-    ) { innerPadding ->
-        Crossfade(
-            targetState = selectedItem,
-            modifier = Modifier.padding(innerPadding).fillMaxSize()
-        ) { screenIndex ->
-            when (screenIndex) {
-                0 -> HomeScreen(
-
-                    userPhone = userPhone,
-                    permissionsState = permissionsState,
-                    userTelco = userTelco,
-                    userPhotoUrl = userPhotoUrl,
-                    scanning = scanning,
-                    onScanToggled = { scanning = it },
-                    trends = trends,
-                    latestEvent = latestEvent,
-                    reviews = reviews,
-                    onAddReview = { text, rating, done ->
-                        val uid = AuthManager.getCurrentUserId()
-                        val name = AuthManager.getCurrentUserName() ?: userProfile?.name ?: "Anonymous"
-                        if (uid == null) {
-                            done(false, "Not logged in"); return@HomeScreen
-                        }
-                        val review = Review(userId = uid, name = name, text = text, rating = rating)
-                        ReviewRepository.addReview(review) { success, error -> done(success, error) }
-                    },
-                    viewModel = viewModel // ✅ Pass viewModel
-                )
-                1 -> AlertsScreen(alerts = alerts)
-                2 -> MapScreen(alerts = mapAlerts)
-                3 -> HistoryScreen(history = history)
-                4 -> SettingsScreen(navController)
-            }
+    ) { padding ->
+        when (selectedTab) {
+            DashboardTab.OVERVIEW -> OverviewScreen(
+                modifier = Modifier.padding(padding),
+                isScanning = isScanning,
+                result = result,
+                status = status,
+                history = history,
+                onStart = {
+                    if (permissions.hasPermissions) showStartConfirmation = true
+                    else permissions.requestPermissions()
+                },
+                onStop = viewModel::stopScanning,
+                onOpenHistory = { selectedTab = DashboardTab.HISTORY },
+                onOpenResponseGuide = { showResponseGuide = true }
+            )
+            DashboardTab.NETWORK -> NetworkScreen(
+                modifier = Modifier.padding(padding),
+                result = result,
+                isScanning = isScanning
+            )
+            DashboardTab.HISTORY -> HistoryScreen(
+                modifier = Modifier.padding(padding),
+                history = history,
+                viewModel = viewModel
+            )
+            DashboardTab.SETTINGS -> SettingsPanel(
+                modifier = Modifier.padding(padding),
+                permissionsGranted = permissions.hasPermissions,
+                onRequestPermissions = permissions.requestPermissions,
+                onOpenResponseGuide = { showResponseGuide = true },
+                onClearHistory = viewModel::clearHistory
+            )
         }
     }
 
-    // ✅ Add permissions dialog
-    if (showPermissionsDialog) {
+    if (showResponseGuide) {
+        ResponseGuideDialog(onDismiss = { showResponseGuide = false })
+    }
+
+    if (showStartConfirmation) {
         AlertDialog(
-            onDismissRequest = { showPermissionsDialog = false },
-            title = { Text("Permissions Required") },
+            onDismissRequest = { showStartConfirmation = false },
+            title = { Text("Start network monitoring?") },
             text = {
-                Text("BTS detection requires:\n\n• Location access\n• Phone state access\n• Notification permission (optional)\n\nThese permissions are needed to scan cellular networks and detect suspicious towers.")
+                Text(
+                    "CellShield will periodically read cellular information while its foreground service is active. " +
+                        "This uses battery. Observations stay on this device."
+                )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    showPermissionsDialog = false
-                    permissionsState.requestPermissions()
-                }) {
-                    Text("Grant Permissions")
-                }
+                    showStartConfirmation = false
+                    viewModel.startScanning()
+                }) { Text("Start monitoring") }
             },
             dismissButton = {
-                TextButton(onClick = { showPermissionsDialog = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showStartConfirmation = false }) { Text("Not now") }
             }
         )
     }
 }
 
-
-/* ----------------------- HomeScreen ----------------------- */
-// Add this updated HomeScreen to replace the existing one in DashboardScreen.kt
-
-// Add this updated HomeScreen to replace the existing one in DashboardScreen.kt
-
 @Composable
-fun HomeScreen(
-    permissionsState: BTSPermissionsState,
-    userPhone: String,
-    userTelco: String,
-    userPhotoUrl: String?,
-    scanning: Boolean,
-    onScanToggled: (Boolean) -> Unit,
-    trends: List<DailyTrend>,
-    latestEvent: DetectionEvent?,
-    reviews: List<Review>,
-    onAddReview: (text: String, rating: Int, (Boolean, String?) -> Unit) -> Unit,
-    viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
+private fun OverviewScreen(
+    modifier: Modifier,
+    isScanning: Boolean,
+    result: DetectionResult?,
+    status: String,
+    history: List<DetectionEvent>,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onOpenHistory: () -> Unit,
+    onOpenResponseGuide: () -> Unit
 ) {
-    val context = LocalContext.current
-    var showAddReviewDialog by remember { mutableStateOf(false) }
-    var showBatteryWarningDialog by remember { mutableStateOf(false) }
-    var showCountermeasuresDialog by remember { mutableStateOf(false) }
-
-    // 🔥 Observe detection state
-    val detectionResult by viewModel.currentDetectionResult.collectAsStateWithLifecycle()
-    val detectionStatus by viewModel.detectionStatus.collectAsStateWithLifecycle()
-    val shouldShowCountermeasures by viewModel.shouldShowCountermeasures.collectAsStateWithLifecycle()
-
-    // 🔥 Capture in local variable
-    val currentResult = detectionResult
-
-    // 🔥 Start/Stop scanning
-    LaunchedEffect(scanning) {
-        if (scanning) {
-            viewModel.startScanning()
-        } else {
-            viewModel.stopScanning()
-        }
-    }
-
-    // 🔥 FIXED: Watch for countermeasures trigger from ViewModel
-    LaunchedEffect(shouldShowCountermeasures) {
-        android.util.Log.d("HomeScreen", "shouldShowCountermeasures changed: $shouldShowCountermeasures")
-        if (shouldShowCountermeasures) {
-            android.util.Log.d("HomeScreen", "Opening countermeasures dialog")
-            showCountermeasuresDialog = true
-        }
-    }
-
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Profile row
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(
+                    "Cellular security,",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "without sending your network data to a cloud account.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        item {
+            MonitoringCard(
+                isScanning = isScanning,
+                result = result,
+                status = status,
+                onStart = onStart,
+                onStop = onStop,
+                onOpenResponseGuide = onOpenResponseGuide
+            )
+        }
+        item {
+            SectionHeading("Current network", "Latest information reported by Android")
+        }
+        item { NetworkSummaryCard(result) }
         item {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(SurfaceBlue)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                if (!userPhotoUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = userPhotoUrl,
-                        contentDescription = "User Profile",
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape),
-                        contentScale = ContentScale.Crop
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(LightBlue.copy(alpha = 0.5f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Filled.Person,
-                            contentDescription = "Default Profile",
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(userPhone, style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
-                    Text(userTelco, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
-                }
-                Spacer(Modifier.weight(1f))
+                SectionHeading("Recent activity", "Stored locally on this device")
+                TextButton(onClick = onOpenHistory) { Text("View all") }
             }
         }
-
-        // Network scanning card
-        item {
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Network Scanning", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
-                    Switch(
-                        checked = scanning,
-                        onCheckedChange = { toggledOn ->
-                            if (toggledOn) {
-                                // Check permissions FIRST before showing battery dialog
-                                if (permissionsState.hasPermissions) {
-                                    showBatteryWarningDialog = true
-                                } else {
-                                    permissionsState.requestPermissions()
-                                }
-                            } else {
-                                onScanToggled(false)
-                                viewModel.stopScanning()
-                            }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = MaterialTheme.colorScheme.background,
-                            checkedTrackColor = Cyan,
-                            uncheckedThumbColor = MaterialTheme.colorScheme.background,
-                            uncheckedTrackColor = LightBlue
-                        )
-                    )
-                }
-            }
-        }
-
-
-        item {
-            val serviceRunning = com.cellshield.app.service.BTSDetectionService.isRunning()
-
-            if (scanning && serviceRunning) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = Cyan.copy(alpha = 0.1f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.CheckCircle,
-                            contentDescription = "Service Running",
-                            tint = Cyan,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                "Background Protection Active",
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    color = Cyan,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            )
-                            Text(
-                                "Detection continues even when app is closed",
-                                style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 🔥 Current Threat Level (REAL DATA from your detection)
-        item {
-            val (threatLevel, threatColor, threatDescription) = remember(scanning, currentResult) {
-                val Orange = Color(0xFFFFA500)
-                when {
-                    scanning && currentResult == null -> Triple("Scanning...", Cyan, "Analyzing network...")
-                    currentResult?.errorMessage != null -> Triple("Error", ErrorRed, currentResult.errorMessage ?: "Unknown error")
-                    currentResult?.isThreats == true && currentResult.confidence == "HIGH" -> {
-                        Triple("HIGH RISK", ErrorRed, "Fake BTS detected with high confidence")
-                    }
-                    currentResult?.isThreats == true && currentResult.confidence == "MEDIUM" -> {
-                        Triple("MODERATE", Orange, "Suspicious activity detected")
-                    }
-                    currentResult?.isThreats == true -> {
-                        Triple("LOW RISK", Orange, "Potential threat detected")
-                    }
-                    currentResult != null -> Triple("SAFE", Cyan, "No threats detected")
-                    else -> Triple("IDLE", LightBlue, "Enable scanning to monitor network")
-                }
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Current Threat Level", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = threatLevel,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                color = threatColor,
-                                fontWeight = FontWeight.Bold
-                            )
-                        )
-                        if (scanning && currentResult == null) {
-                            Spacer(Modifier.width(8.dp))
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                color = Cyan,
-                                strokeWidth = 2.dp
-                            )
-                        }
-                    }
-                    Text(threatDescription, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
-
-                    Spacer(Modifier.height(16.dp))
-                    Divider(color = LightBlue.copy(alpha = 0.2f))
-                    Spacer(Modifier.height(16.dp))
-
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                        ThreatStat(
-                            label = "Risk Level",
-                            value = currentResult?.riskLevel?.toString() ?: "-"
-                        )
-                        ThreatStat(
-                            label = "Severity",
-                            value = currentResult?.confidence ?: "-"
-                        )
-                        ThreatStat(
-                            label = "Cells",
-                            value = currentResult?.cellCount?.toString() ?: "-"
-                        )
-                    }
-                }
-            }
-        }
-
-        // 🔥 Detection Details (when threats detected)
-        if (currentResult?.isThreats == true) {
+        if (history.isEmpty()) {
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            // 🔥 Manual trigger - show immediately without cooldown
-                            showCountermeasuresDialog = true
-                        },
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = ErrorRed.copy(alpha = 0.1f))
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    Icons.Filled.Warning,
-                                    contentDescription = "Warning",
-                                    tint = ErrorRed,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    "Threat Details",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        color = ErrorRed,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                            }
-
-                            // Countermeasures button
-                            TextButton(
-                                onClick = {
-                                    // 🔥 Manual trigger - show immediately
-                                    showCountermeasuresDialog = true
-                                }
-                            ) {
-                                Text("Countermeasures →", color = ErrorRed, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-
-                        currentResult.detectionReasons.forEach { reason ->
-                            Row(modifier = Modifier.padding(vertical = 4.dp)) {
-                                Text("• ", color = ErrorRed)
-                                Text(reason, color = Color.White, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-
-                        if (currentResult.isDowngrade) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "⚠️ Network Downgrade Detected - 2G Connection",
-                                color = ErrorRed,
-                                fontWeight = FontWeight.Bold,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "Operators: SIM: ${currentResult.simOperator} | Network: ${currentResult.networkOperator}",
-                            color = LightBlue,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
+                EmptyState(
+                    title = "Nothing recorded yet",
+                    body = "Session events and notable anomaly observations will appear here."
+                )
+            }
+        } else {
+            items(history.take(3), key = { it.id }) { event ->
+                HistoryEventCard(event)
             }
         }
-
-        // FBTS Detection Trends
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text("FBTS Detection Trends", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
-                    Text("Number of FBTS", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
-                    Spacer(Modifier.height(8.dp))
-                    val trendData = remember(trends) {
-                        if (trends.isEmpty()) return@remember emptyList()
-                        val maxCount = trends.maxOfOrNull { it.count }?.toFloat() ?: 1f
-                        trends.reversed().map { (it.count / maxCount).coerceAtLeast(0.1f) }
-                    }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(120.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        if (trendData.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("No trend data available", color = LightBlue.copy(alpha = 0.7f))
-                            }
-                        } else {
-                            trendData.forEach { weight ->
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(weight)
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(LightBlue)
-                                )
-                            }
-                        }
-                    }
-                    Text(
-                        "Time (Last 7 Days)",
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
-                    )
-                }
-            }
+            NoteCard(
+                title = "A careful interpretation",
+                body = "CellShield reports observable network anomalies. A weak indicator is not proof of a fake base station, and no warning does not guarantee that a network is safe."
+            )
         }
-
-        // User Feedback
-        item {
-            Column {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("User Feedback", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
-                    TextButton(onClick = { showAddReviewDialog = true }) {
-                        Text("Add Review >", color = Cyan)
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                if (reviews.isEmpty()) {
-                    UserFeedbackItem(name = "John Doe", review = "Very helpful in detecting unauthorized stations!", rating = 5)
-                    Spacer(Modifier.height(8.dp))
-                    UserFeedbackItem(name = "Jane Smith", review = "The alerts are timely and accurate.", rating = 5)
-                } else {
-                    reviews.forEach { r ->
-                        UserFeedbackItem(name = r.name, review = r.text, rating = r.rating)
-                        Spacer(Modifier.height(8.dp))
-                    }
-                }
-            }
-        }
-    }
-
-    // Add Review Dialog
-    if (showAddReviewDialog) {
-        var reviewText by remember { mutableStateOf("") }
-        var rating by remember { mutableStateOf(5) }
-        AlertDialog(
-            onDismissRequest = { showAddReviewDialog = false },
-            title = { Text("Add Review") },
-            text = {
-                Column {
-                    OutlinedTextField(
-                        value = reviewText,
-                        onValueChange = { reviewText = it },
-                        label = { Text("Your review") }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Rating:")
-                        Spacer(Modifier.width(8.dp))
-                        RatingDropdown(selected = rating, onSelect = { rating = it })
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (reviewText.isBlank()) {
-                        Toast.makeText(context, "Please enter review text", Toast.LENGTH_SHORT).show()
-                        return@TextButton
-                    }
-                    onAddReview(reviewText, rating) { success, error ->
-                        if (!success) Toast.makeText(context, error ?: "Failed to add review", Toast.LENGTH_SHORT).show()
-                    }
-                    showAddReviewDialog = false
-                }) { Text("Submit") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAddReviewDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    // Battery Warning Dialog
-    if (showBatteryWarningDialog) {
-        AlertDialog(
-            onDismissRequest = { showBatteryWarningDialog = false },
-            title = { Text("Enable Background Scanning?") },
-            text = {
-                Text("Active network scanning runs in the background and may consume significant battery. \n\nAre you sure you want to proceed?")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showBatteryWarningDialog = false
-                        onScanToggled(true)
-                        Toast.makeText(context, "Scanning enabled", Toast.LENGTH_SHORT).show()
-                    }
-                ) { Text("Enable") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBatteryWarningDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    // 🔥 FIXED: Countermeasures Dialog
-    if (showCountermeasuresDialog && currentResult != null) {
-        android.util.Log.d("HomeScreen", "Showing countermeasures dialog")
-        CountermeasuresDialog(
-            detectionResult = currentResult,
-            onDismiss = {
-                android.util.Log.d("HomeScreen", "Countermeasures dialog dismissed")
-                showCountermeasuresDialog = false
-                viewModel.dismissCountermeasures()
-            }
-        )
     }
 }
 
-/* ----------------------- AlertsScreen ----------------------- */
 @Composable
-fun AlertsScreen(alerts: List<Alert>) {
-    if (alerts.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
-            contentAlignment = Alignment.Center
+private fun MonitoringCard(
+    isScanning: Boolean,
+    result: DetectionResult?,
+    status: String,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onOpenResponseGuide: () -> Unit
+) {
+    val hasError = result?.errorMessage != null
+    val hasNoUsableCells = result != null && result.cellCount == 0
+    val risk = result?.riskLevel?.coerceIn(0, 2) ?: 0
+    val indicatorColor = when {
+        hasError -> MaterialTheme.colorScheme.error
+        risk > 0 -> Color(0xFFC59A57)
+        isScanning && !hasNoUsableCells -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val headline = when {
+        hasError -> "Observation unavailable"
+        !isScanning -> "Monitoring paused"
+        result == null -> "Collecting observations"
+        hasNoUsableCells -> "Insufficient cell data"
+        risk == 0 -> "No weak indicators observed"
+        risk == 1 -> "Weak indicator observed"
+        else -> "Multiple weak indicators observed"
+    }
+    val explanation = when {
+        hasError -> result?.errorMessage ?: "Android did not return cellular data."
+        !isScanning -> "Start monitoring to collect on-device cellular observations."
+        result == null -> "Waiting for the first cellular observation."
+        hasNoUsableCells -> result.detectionReasons.firstOrNull()
+            ?: "Android did not expose a usable cell identity. This assessment is inconclusive."
+        risk == 0 -> "The latest usable observations did not trigger the current weak-indicator rules."
+        else -> result.detectionReasons.firstOrNull()
+            ?: "One or more weak network indicators were observed. Further validation is required."
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.lottie_secure))
-                LottieAnimation(
-                    composition = composition,
-                    iterations = LottieConstants.IterateForever,
-                    modifier = Modifier.size(250.dp)
-                )
-                Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "All Clear!",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White
+                    "MONITORING STATUS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified
                 )
-                Text(
-                    "No active threats detected. We'll notify you if anything suspicious appears.",
-                    color = LightBlue.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center
+                Spacer(Modifier.weight(1f))
+                StatusPill(
+                    label = if (isScanning) "ACTIVE" else "PAUSED",
+                    color = if (isScanning) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-    } else {
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(alerts) { alert ->
-                val (iconColor, bgColor) = when (alert.severity) {
-                    "High" -> ErrorRed to ErrorRed.copy(alpha = 0.1f)
-                    "Medium" -> Color(0xFFFFA500) to Color(0xFFFFA500).copy(alpha = 0.1f)
-                    else -> Cyan to Cyan.copy(alpha = 0.1f)
-                }
-                AlertListItem(
-                    icon = Icons.Filled.Warning,
-                    iconColor = iconColor,
-                    title = alert.title,
-                    location = if (alert.operator.isNotEmpty()) "Operator: ${alert.operator}" else alert.location,
-                    severity = alert.severity,
-                    severityColor = iconColor,
-                    severityBgColor = bgColor
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = when {
+                        hasError -> Icons.Filled.Warning
+                        risk > 0 -> Icons.Filled.Info
+                        isScanning -> Icons.Filled.Shield
+                        else -> Icons.Filled.Pause
+                    },
+                    contentDescription = null,
+                    tint = indicatorColor,
+                    modifier = Modifier.size(34.dp)
                 )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        headline,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        explanation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (result != null && !hasError && !hasNoUsableCells) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Indicator score",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "$risk / 2",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = risk / 2f,
+                    modifier = Modifier.fillMaxWidth(),
+                    color = indicatorColor,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+                Text(
+                    "This is a heuristic indicator score, not a probability or confidence rating.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        if (isScanning) "Monitoring is running" else "Monitoring is off",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        status,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (isScanning) {
+                    Button(onClick = onStop) {
+                        Icon(Icons.Filled.Stop, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Stop")
+                    }
+                } else {
+                    Button(onClick = onStart) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Start")
+                    }
+                }
+            }
+            if (risk > 0) {
+                TextButton(onClick = onOpenResponseGuide) {
+                    Text("Review response guidance")
+                }
             }
         }
     }
 }
 
 @Composable
-fun AlertListItem(icon: ImageVector, iconColor: Color, title: String, location: String, severity: String, severityColor: Color, severityBgColor: Color) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(imageVector = icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontWeight = FontWeight.Bold))
-                Text(location, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+private fun NetworkSummaryCard(result: DetectionResult?) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            MetricRow("Serving operator", result?.networkOperator?.takeIf { it.isNotBlank() && it != "Unknown" } ?: "Not reported")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricTile(
+                    label = "Visible cells",
+                    value = result?.cellCount?.toString() ?: "—",
+                    modifier = Modifier.weight(1f)
+                )
+                MetricTile(
+                    label = "Registered",
+                    value = result?.registeredCellCount?.toString() ?: "—",
+                    modifier = Modifier.weight(1f)
+                )
             }
             Text(
-                severity,
-                color = severityColor,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .background(severityBgColor, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                "Cell information is supplied by Android and may be incomplete or restricted by the device, carrier, or OS version.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
 }
 
-/* ----------------------- MapScreen ----------------------- */
 @Composable
-fun MapScreen(alerts: List<Alert>) {
-    var mapLoaded by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        // Small delay to ensure smooth transition
-        delay(100)
-        mapLoaded = true
-    }
-    Box(modifier = Modifier.fillMaxSize()) {
-        if (mapLoaded) {
-            ActualMapContent(alerts = alerts)
+private fun NetworkScreen(
+    modifier: Modifier,
+    result: DetectionResult?,
+    isScanning: Boolean
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("Network observations", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Cell details returned by the Android telephony API.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        item {
+            NetworkSummaryCard(result)
+        }
+        if (result?.errorMessage != null) {
+            item {
+                EmptyState(
+                    title = "Observation unavailable",
+                    body = result?.errorMessage ?: "Android did not return cellular information."
+                )
+            }
+        } else if (result?.cellDetails.isNullOrEmpty()) {
+            item {
+                EmptyState(
+                    title = if (isScanning) "Waiting for cell data" else "No observations available",
+                    body = if (isScanning) {
+                        "The device has not returned a usable cell record yet. Some phones expose limited neighbour-cell information."
+                    } else {
+                        "Start monitoring to request cellular observations from Android."
+                    }
+                )
+            }
         } else {
-            // Show loading state while map initializes
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                color = SurfaceBlue
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator(color = Cyan)
-                    Spacer(Modifier.height(16.dp))
-                    Text("Loading Map...", color = LightBlue)
-                }
+            items(result!!.cellDetails, key = { "${it.type}-${it.cellId}-${it.index}" }) { cell ->
+                CellObservationCard(cell)
+            }
+        }
+        if (!result?.detectionReasons.isNullOrEmpty()) {
+            item { SectionHeading("Assessment notes", "Context for the current observation") }
+            items(result!!.detectionReasons) { reason ->
+                NoteCard(title = "Observation", body = reason)
             }
         }
     }
 }
 
 @Composable
-private fun ActualMapContent(alerts: List<Alert>) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val kualaLumpur = LatLng(3.1390, 101.6869)
-
-    var currentLocation by remember { mutableStateOf<LatLng?>(null) }
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(kualaLumpur, 10f)
-    }
-
-    // Check if location permission is granted
-    val hasLocationPermission = remember {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED ||
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-    }
-
-    // Fetch current location
-    LaunchedEffect(hasLocationPermission) {
-        if (hasLocationPermission) {
-            try {
-                val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
-                val cancellationTokenSource = CancellationTokenSource()
-
-                fusedLocationClient.getCurrentLocation(
-                    Priority.PRIORITY_HIGH_ACCURACY,
-                    cancellationTokenSource.token
-                ).addOnSuccessListener { location ->
-                    location?.let {
-                        val userLocation = LatLng(it.latitude, it.longitude)
-                        currentLocation = userLocation
-                        // Move camera to user's location
-                        scope.launch {
-                            cameraPositionState.animate(
-                                CameraUpdateFactory.newLatLngZoom(userLocation, 14f),
-                                durationMs = 1000
-                            )
-                        }
-                    }
-                }
-            } catch (e: SecurityException) {
-                // Location permission not granted
-                android.util.Log.e("MapScreen", "Location permission error", e)
-            }
-        }
-    }
-
-    // Parse alert locations for heatmap
-    val heatmapData = remember(alerts, currentLocation) {
-        val weightedPoints = mutableListOf<WeightedLatLng>()
-
-        // Add current location as a reference point if available
-        currentLocation?.let {
-            weightedPoints.add(WeightedLatLng(it, 0.5))
-        }
-
-        // Add alerts with weight based on severity
-        alerts.forEach { alert ->
-            val parts = alert.location?.split(",")
-            if (parts?.size == 2) {
-                try {
-                    val lat = parts[0].trim().toDouble()
-                    val lng = parts[1].trim().toDouble()
-                    val weight = when (alert.severity) {
-                        "High" -> 10.0
-                        "Medium" -> 5.0
-                        else -> 2.0
-                    }
-                    weightedPoints.add(WeightedLatLng(LatLng(lat, lng), weight))
-                } catch (e: NumberFormatException) {
-                    android.util.Log.e("MapScreen", "Error parsing alert location", e)
-                }
-            }
-        }
-
-        weightedPoints
-    }
-
-    GoogleMap(
-        modifier = Modifier.fillMaxSize(),
-        cameraPositionState = cameraPositionState,
-        properties = MapProperties(
-            isMyLocationEnabled = hasLocationPermission
-        ),
-        uiSettings = MapUiSettings(
-            myLocationButtonEnabled = true,
-            zoomControlsEnabled = true
-        )
+private fun CellObservationCard(cell: com.cellshield.app.btsdetection.CellDetail) {
+    val signal = cell.signalStrength.takeIf { it in -160..-1 }?.let { "$it dBm" } ?: "Unavailable"
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        // Add heatmap overlay
-        if (heatmapData.isNotEmpty()) {
-            MapEffect(heatmapData) { map ->
-                val provider = HeatmapTileProvider.Builder()
-                    .weightedData(heatmapData)
-                    .radius(50) // Radius of influence for each point
-                    .opacity(0.7) // Transparency of the heatmap
-                    .build()
-
-                map.addTileOverlay(
-                    TileOverlayOptions().tileProvider(provider)
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(cell.type, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (cell.isRegistered) "Registered serving cell" else "Visible neighbour cell",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                StatusPill(
+                    label = if (cell.isRegistered) "REGISTERED" else "VISIBLE",
+                    color = if (cell.isRegistered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+            MetricRow("Cell identity", cell.cellId)
+            MetricRow("PLMN", if (cell.mcc == "Unknown" || cell.mnc == "Unknown") "Not reported" else cell.mcc + cell.mnc)
+            MetricRow("Signal", signal)
+            if (cell.additionalInfo.isNotBlank()) {
+                Text(
+                    cell.additionalInfo,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
     }
 }
 
-/* ----------------------- HistoryScreen ----------------------- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HistoryScreen(history: List<DetectionEvent>) {
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showExportMenu by remember { mutableStateOf(false) }
-    var selectedExportFormat by remember { mutableStateOf("PDF") }
-    val dateRangePickerState = rememberDateRangePickerState()
+private fun HistoryScreen(
+    modifier: Modifier,
+    history: List<DetectionEvent>,
+    viewModel: DashboardViewModel
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val viewModel: DashboardViewModel = viewModel(factory = DashboardViewModel.Factory)
+    var showDatePicker by remember { mutableStateOf(false) }
+    var exportFormat by remember { mutableStateOf("PDF") }
+    var showExportMenu by remember { mutableStateOf(false) }
+    val dateRange = rememberDateRangePickerState()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                actions = {
-                    Box {
-                        IconButton(onClick = { showExportMenu = true }) {
-                            Icon(
-                                imageVector = Icons.Filled.Share,
-                                contentDescription = "Export History",
-                                tint = LightBlue
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = showExportMenu,
-                            onDismissRequest = { showExportMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Export as PDF") },
-                                onClick = {
-                                    selectedExportFormat = "PDF"
-                                    showExportMenu = false
-                                    showDatePicker = true
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Share, contentDescription = "PDF")
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Export as TXT") },
-                                onClick = {
-                                    selectedExportFormat = "TXT"
-                                    showExportMenu = false
-                                    showDatePicker = true
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Share, contentDescription = "TXT")
-                                }
-                            )
-                        }
-                    }
+    Column(modifier = modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Activity history", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Session records and anomaly observations",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box {
+                IconButton(onClick = { showExportMenu = true }) {
+                    Icon(Icons.Filled.Share, contentDescription = "Export history")
                 }
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background
-    ) { innerPadding ->
+                DropdownMenu(expanded = showExportMenu, onDismissRequest = { showExportMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Export as PDF") },
+                        onClick = { exportFormat = "PDF"; showExportMenu = false; showDatePicker = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Export as text") },
+                        onClick = { exportFormat = "TXT"; showExportMenu = false; showDatePicker = true }
+                    )
+                }
+            }
+        }
         if (history.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(horizontal = 32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.lottie_empty))
-                    LottieAnimation(
-                        composition = composition,
-                        iterations = LottieConstants.IterateForever,
-                        modifier = Modifier.size(250.dp)
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "No History Found",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White
-                    )
-                    Text(
-                        "All detection events will be recorded here for your review.",
-                        color = LightBlue.copy(alpha = 0.7f),
-                        textAlign = TextAlign.Center
-                    )
-                }
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                EmptyState(
+                    title = "No history yet",
+                    body = "Start monitoring. CellShield will keep session records and rate-limited anomaly observations on this device."
+                )
             }
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(history) { event ->
-                    HistoryListItem(event = event)
-                }
+                items(history, key = { it.id }) { event -> HistoryEventCard(event) }
             }
         }
     }
@@ -1041,205 +633,390 @@ fun HistoryScreen(history: List<DetectionEvent>) {
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(
+                    enabled = dateRange.selectedStartDateMillis != null && dateRange.selectedEndDateMillis != null,
                     onClick = {
+                        val start = dateRange.selectedStartDateMillis
+                        val end = dateRange.selectedEndDateMillis
                         showDatePicker = false
-                        val startDate = dateRangePickerState.selectedStartDateMillis
-                        val endDate = dateRangePickerState.selectedEndDateMillis
-                        if (startDate != null && endDate != null) {
+                        if (start != null && end != null) {
                             scope.launch {
-                                val file = if (selectedExportFormat == "PDF") {
-                                    viewModel.exportHistoryToPdf(startDate, endDate)
+                                val inclusiveEnd = end + 86_399_999L
+                                val file = if (exportFormat == "PDF") {
+                                    viewModel.exportHistoryToPdf(start, inclusiveEnd)
                                 } else {
-                                    viewModel.exportHistoryToTxt(startDate, endDate)
+                                    viewModel.exportHistoryToTxt(start, inclusiveEnd)
                                 }
-
                                 if (file != null) {
-                                    shareFile(context, file)
-                                    Toast.makeText(context, "Exported as $selectedExportFormat", Toast.LENGTH_SHORT).show()
+                                    shareHistoryFile(context, file)
                                 } else {
-                                    Toast.makeText(context, "No history found for this period", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "No history found in that date range.", Toast.LENGTH_SHORT).show()
                                 }
                             }
-                        } else {
-                            Toast.makeText(context, "Please select a start and end date", Toast.LENGTH_SHORT).show()
                         }
-                    },
-                    enabled = dateRangePickerState.selectedEndDateMillis != null
-                ) {
-                    Text("Export as $selectedExportFormat")
-                }
+                    }
+                ) { Text("Export $exportFormat") }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
             }
         ) {
-            DateRangePicker(state = dateRangePickerState)
+            DateRangePicker(state = dateRange)
         }
     }
 }
 
 @Composable
-fun HistoryListItem(event: DetectionEvent) {
-    val dateFormatter = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
-    val formattedDate = remember(event.timestamp) { dateFormatter.format(Date(event.timestamp)) }
-    var isExpanded by remember { mutableStateOf(false) }
-    val (severityColor, severityBgColor) = when (event.severity) {
-        "High" -> ErrorRed to ErrorRed.copy(alpha = 0.1f)
-        "Medium" -> Color(0xFFFFA500) to Color(0xFFFFA500).copy(alpha = 0.1f)
-        else -> Cyan to Cyan.copy(alpha = 0.1f)
+private fun HistoryEventCard(event: DetectionEvent) {
+    var expanded by remember(event.id) { mutableStateOf(false) }
+    val date = remember(event.timestamp) {
+        SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.getDefault()).format(Date(event.timestamp))
     }
-
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { isExpanded = !isExpanded },
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
+        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(
-            modifier = Modifier
-                .padding(16.dp)
-                .animateContentSize()
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Filled.History,
-                    contentDescription = "History Event",
-                    tint = LightBlue,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(event.title, style = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontWeight = FontWeight.Bold))
-                    Text(event.details, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
-                    Text(formattedDate, style = MaterialTheme.typography.labelSmall.copy(color = LightBlue.copy(alpha = 0.7f)))
+                    Text(event.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(date, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(
-                    event.severity,
-                    color = severityColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .background(severityBgColor, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                StatusPill(
+                    label = event.severity.uppercase(),
+                    color = when (event.severity.lowercase()) {
+                        "high" -> MaterialTheme.colorScheme.error
+                        "medium" -> Color(0xFFC59A57)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
-            AnimatedVisibility(visible = isExpanded) {
-                Column {
-                    Divider(color = LightBlue.copy(alpha = 0.2f), modifier = Modifier.padding(vertical = 12.dp))
-                    HistoryDetailRow(label = "Tower ID", value = event.towerId)
-                    HistoryDetailRow(label = "Signal Strength", value = event.signalStrength?.let { "$it dBm" })
-                    HistoryDetailRow(label = "Location", value = event.location)
-                }
+            Text(
+                event.details,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = if (expanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (expanded) {
+                event.towerId?.let { MetricRow("Cell identity", it) }
+                event.signalStrength?.let { MetricRow("Signal", "$it dBm") }
             }
-        }
-    }
-}
-
-@Composable
-private fun HistoryDetailRow(label: String, value: String?) {
-    if (!value.isNullOrBlank()) {
-        Row(modifier = Modifier.padding(top = 4.dp)) {
             Text(
-                text = "$label: ",
-                style = MaterialTheme.typography.bodySmall.copy(color = LightBlue, fontWeight = FontWeight.Bold)
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodySmall.copy(color = Color.White)
+                if (expanded) "Show less" else "Details",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
             )
         }
     }
 }
 
 @Composable
-fun ThreatStat(label: String, value: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.headlineSmall.copy(color = Color.White, fontWeight = FontWeight.Bold))
-        Text(label, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
-    }
-}
-
-@Composable
-fun UserFeedbackItem(name: String, review: String, rating: Int) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.AccountCircle, contentDescription = "User", tint = LightBlue, modifier = Modifier.size(32.dp))
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(name, fontWeight = FontWeight.Bold, color = Color.White)
-                    Row {
-                        repeat(5) { index ->
-                            Icon(Icons.Filled.Star, contentDescription = "Star", tint = if (index < rating) Color(0xFFFFC107) else LightBlue.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
-                        }
+private fun SettingsPanel(
+    modifier: Modifier,
+    permissionsGranted: Boolean,
+    onRequestPermissions: () -> Unit,
+    onOpenResponseGuide: () -> Unit,
+    onClearHistory: () -> Unit
+) {
+    val context = LocalContext.current
+    var showClearHistoryConfirmation by remember { mutableStateOf(false) }
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Privacy, permissions and app information.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        item {
+            SettingsCard(
+                icon = Icons.Filled.Lock,
+                title = "Private by design",
+                body = "Cellular observations and scan history are processed and stored locally. CellShield does not require an account or upload your network history."
+            )
+        }
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Required permissions", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    Text(
+                        "Location and phone-state access allow Android to expose nearby and serving-cell information. Location is not saved by CellShield.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    StatusPill(
+                        label = if (permissionsGranted) "GRANTED" else "ACTION REQUIRED",
+                        color = if (permissionsGranted) MaterialTheme.colorScheme.primary else Color(0xFFC59A57)
+                    )
+                    if (!permissionsGranted) {
+                        OutlinedButton(onClick = onRequestPermissions) { Text("Review permissions") }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(review, style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
+        }
+        item {
+            SettingsCard(
+                icon = Icons.Filled.Notifications,
+                title = "Notifications",
+                body = "CellShield does not issue fake-base-station warnings from unverified weak indicators. You can use this test to check whether Android allows local notifications.",
+                action = {
+                    OutlinedButton(onClick = {
+                        NotificationHelper(context).showHighPriorityAlert(
+                            "CellShield notification test",
+                            "Local notifications are available on this device."
+                        )
+                        Toast.makeText(context, "Notification request sent.", Toast.LENGTH_SHORT).show()
+                    }) { Text("Send test notification") }
+                }
+            )
+        }
+        item {
+            SettingsCard(
+                icon = Icons.Filled.Info,
+                title = "About CellShield",
+                body = "Proactive detection and mitigation research for fake base stations. Version " +
+                    BuildConfig.VERSION_NAME + ". Detection output is heuristic and cannot independently confirm whether a base station is fake."
+            )
+        }
+        item {
+            SettingsCard(
+                icon = Icons.Filled.Delete,
+                title = "Local history",
+                body = "Delete all saved scan-session records and anomaly observations from this device.",
+                action = {
+                    OutlinedButton(onClick = { showClearHistoryConfirmation = true }) {
+                        Text("Clear local history")
+                    }
+                }
+            )
+        }
+        item {
+            SettingsCard(
+                icon = Icons.Filled.Info,
+                title = "Response guidance",
+                body = "Review optional, user-controlled steps for reducing cellular exposure. CellShield will never toggle radio settings automatically.",
+                action = {
+                    OutlinedButton(onClick = onOpenResponseGuide) { Text("Open response guide") }
+                }
+            )
+        }
+        item {
+            NoteCard(
+                title = "Research limitation",
+                body = "Android's public telephony APIs expose only a partial view of cellular networks. Device and carrier behaviour varies. Real detection-performance claims require controlled tests with independently verified ground truth."
+            )
+        }
+    }
+
+    if (showClearHistoryConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirmation = false },
+            title = { Text("Clear local history?") },
+            text = { Text("This permanently deletes all saved scan-session records and anomaly observations from this device. Export anything you want to keep first.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearHistoryConfirmation = false
+                    onClearHistory()
+                }) { Text("Delete history", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    body: String,
+    action: (@Composable () -> Unit)? = null
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            action?.invoke()
         }
     }
 }
 
 @Composable
-private fun RatingDropdown(selected: Int, onSelect: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { expanded = true }) { Text("$selected/5") }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            (1..5).forEach { r ->
-                DropdownMenuItem(text = { Text("$r") }, onClick = { onSelect(r); expanded = false })
-            }
+private fun SectionHeading(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun MetricRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun MetricTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun StatusPill(label: String, color: Color) {
+    Surface(
+        color = color.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(50),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.35f))
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun NoteCard(title: String, body: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-private fun shareFile(context: Context, file: File) {
-    try {
+@Composable
+private fun EmptyState(title: String, body: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            Icons.Filled.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(30.dp)
+        )
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun ResponseGuideDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Response guidance") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "CellShield currently reports weak indicators only. These observations do not confirm that a fake base station is present."
+                )
+                Text(
+                    "• If you choose to disconnect temporarily, open Airplane mode settings and enable it manually. This disconnects cellular calls, SMS and mobile data."
+                )
+                Text(
+                    "• If your device and carrier provide a 2G network option, review it in Mobile network settings. Disabling 2G may reduce coverage or affect service availability."
+                )
+                Text(
+                    "• A VPN can protect some app internet traffic after its tunnel is established. It does not protect cellular voice, SMS or radio signalling."
+                )
+                Text(
+                    "• If unusual behaviour persists, contact your mobile carrier and record the time and network conditions."
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                openSystemSettings(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+            }) { Text("Airplane mode settings") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    openSystemSettings(context, Settings.ACTION_NETWORK_OPERATOR_SETTINGS)
+                }) { Text("Mobile network") }
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    )
+}
+
+private fun openSystemSettings(context: Context, action: String) {
+    runCatching {
+        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        Toast.makeText(context, "This settings page is not available on this device.", Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun shareHistoryFile(context: Context, file: File) {
+    runCatching {
         val uri = FileProvider.getUriForFile(
             context,
             "${BuildConfig.APPLICATION_ID}.provider",
             file
         )
-
-        // Detect MIME type based on file extension
-        val mimeType = when (file.extension.lowercase()) {
-            "pdf" -> "application/pdf"
-            "txt" -> "text/plain"
-            else -> "application/octet-stream"
-        }
-
-        val intent = Intent(Intent.ACTION_SEND).apply {
+        val mimeType = if (file.extension.equals("pdf", ignoreCase = true)) "application/pdf" else "text/plain"
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "CellShield History Export")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share History File"))
-    } catch (e: Exception) {
-        e.printStackTrace()
-        Toast.makeText(context, "Error: Could not share file.", Toast.LENGTH_SHORT).show()
+        context.startActivity(Intent.createChooser(shareIntent, "Share CellShield history"))
+    }.onFailure {
+        Toast.makeText(context, "Unable to share the export file.", Toast.LENGTH_LONG).show()
     }
 }
-
-/**
- * A custom modifier that hides a composable by laying it out with zero size
- * when `isVisible` is false. This keeps the composable "alive" in the composition.
- */
-/**fun Modifier.visible(isVisible: Boolean): Modifier = this.then(
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        if (isVisible) {
-            // If visible, layout as normal
-            layout(placeable.width, placeable.height) {
-                placeable.placeRelative(0, 0)
-            }
-        } else {
-            // If not visible, layout with 0 size and take no space
-            layout(0, 0) {}
-        }
-    }
-)*/

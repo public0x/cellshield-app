@@ -11,7 +11,6 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.cellshield.app.MainActivity
-import com.cellshield.app.R
 
 class BTSNotificationManager(private val context: Context) {
 
@@ -39,10 +38,10 @@ class BTSNotificationManager(private val context: Context) {
             // High priority channel for critical threats
             val highChannel = NotificationChannel(
                 CHANNEL_ID_HIGH,
-                "Critical Threats",
+                "High-priority Network Findings",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alerts for high-confidence fake BTS detections"
+                description = "Alerts reserved for independently validated security findings"
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 500, 250, 500)
                 setShowBadge(true)
@@ -51,10 +50,10 @@ class BTSNotificationManager(private val context: Context) {
             // Medium priority channel for moderate threats
             val mediumChannel = NotificationChannel(
                 CHANNEL_ID_MEDIUM,
-                "Moderate Threats",
+                "Network Findings for Review",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerts for suspicious network activity"
+                description = "Alerts for network findings that need review"
                 enableVibration(true)
                 setShowBadge(true)
             }
@@ -100,9 +99,6 @@ class BTSNotificationManager(private val context: Context) {
     private fun sendHighPriorityNotification(result: DetectionResult) {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("open_alerts", true)
-            putExtra("show_countermeasures", true) // ✅ Trigger countermeasures dialog
-            putExtra("detection_result", result.riskLevel) // Pass risk level
         }
 
         val pendingIntent = PendingIntent.getActivity(
@@ -112,23 +108,10 @@ class BTSNotificationManager(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        // ✅ Add countermeasures action button
-        val countermeasuresIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            putExtra("show_countermeasures", true)
-            putExtra("detection_result", result.riskLevel)
-        }
-        val countermeasuresPendingIntent = PendingIntent.getActivity(
-            context,
-            1,
-            countermeasuresIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_HIGH)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("🚨 CRITICAL: Fake BTS Detected!")
-            .setContentText("High confidence threat detected. Risk level: ${result.riskLevel}/10")
+            .setContentTitle("High-priority network finding")
+            .setContentText("A high-priority finding was raised. Indicator score: ${result.riskLevel}/2")
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText(buildNotificationText(result)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -137,16 +120,6 @@ class BTSNotificationManager(private val context: Context) {
             .setContentIntent(pendingIntent)
             .setVibrate(longArrayOf(0, 500, 250, 500))
             .setOnlyAlertOnce(false)
-            .addAction(
-                android.R.drawable.ic_menu_compass,
-                "Countermeasures", // ✅ New action button
-                countermeasuresPendingIntent
-            )
-            .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "Dismiss",
-                pendingIntent
-            )
             .build()
 
         try {
@@ -173,8 +146,8 @@ class BTSNotificationManager(private val context: Context) {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_MEDIUM)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("⚠️ Suspicious Network Activity")
-            .setContentText("Potential threat detected. Confidence: ${result.confidence}")
+            .setContentTitle("Network anomaly requires review")
+            .setContentText("Network anomaly requires review. This is not confirmation of a fake base station.")
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText(buildNotificationText(result)))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -208,7 +181,7 @@ class BTSNotificationManager(private val context: Context) {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_LOW)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Network Alert")
-            .setContentText("Unusual network behavior detected")
+            .setContentText("Cellular anomaly observation recorded")
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText(buildNotificationText(result)))
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -229,13 +202,9 @@ class BTSNotificationManager(private val context: Context) {
      */
     private fun buildNotificationText(result: DetectionResult): String {
         return buildString {
-            appendLine("Risk Level: ${result.riskLevel}/10")
-            appendLine("Confidence: ${result.confidence}")
+            appendLine("Indicator score: ${result.riskLevel.coerceIn(0, 2)}/2")
+            appendLine("Validation: not independently confirmed")
             appendLine("Cells Detected: ${result.cellCount}")
-
-            if (result.isDowngrade) {
-                appendLine("\n⚠️ Network Downgrade Detected")
-            }
 
             if (result.detectionReasons.isNotEmpty()) {
                 appendLine("\nReasons:")
@@ -244,7 +213,7 @@ class BTSNotificationManager(private val context: Context) {
                 }
             }
 
-            appendLine("\nOperator: ${result.networkOperator}")
+            appendLine("\nServing operator: ${result.networkOperator}")
         }
     }
 
@@ -263,7 +232,7 @@ class BTSNotificationManager(private val context: Context) {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_LOW)
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentTitle("CellShield Active")
-            .setContentText("Monitoring network for suspicious activity...")
+            .setContentText("Collecting cellular observations...")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true) // Can't be dismissed
             .setContentIntent(pendingIntent)
