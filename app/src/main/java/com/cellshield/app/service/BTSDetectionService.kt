@@ -309,7 +309,7 @@ class BTSDetectionService : Service() {
                         historyDao.insertEvent(
                             DetectionEvent(
                                 title = "Scan session summary",
-                                details = "Duration: ${durationSeconds}s | Completed scans: $finalDetectionCount | Scans with anomaly indicators: $finalAnomalyScanCount | Threat events: $finalThreatCount | Highest observed risk score: $finalHighestRisk. Anomaly indicators are not proof of a fake base station.",
+                                details = "Duration: ${durationSeconds}s | Completed scans: $finalDetectionCount | Scans with anomaly indicators: $finalAnomalyScanCount | Confirmed threat events: $finalThreatCount | Highest observed indicator score: $finalHighestRisk/2. Anomaly indicators are not proof of a fake base station.",
                                 timestamp = endedAt,
                                 severity = "Info"
                             )
@@ -601,7 +601,7 @@ class BTSDetectionService : Service() {
                             historyDao.insertEvent(
                                 DetectionEvent(
                                     title = "Scan session ended unexpectedly",
-                                    details = "Duration: ${durationSeconds}s | Completed scans: $scans | Scans with anomaly indicators: $anomalyScans | Threat events: $threats | Highest observed risk score: $highestRisk. The service ended without a normal stop request. Anomaly indicators are not proof of a fake base station.",
+                                    details = "Duration: ${durationSeconds}s | Completed scans: $scans | Scans with anomaly indicators: $anomalyScans | Confirmed threat events: $threats | Highest observed indicator score: $highestRisk/2. The service ended without a normal stop request. Anomaly indicators are not proof of a fake base station.",
                                     timestamp = endedAt,
                                     severity = "Info"
                                 )
