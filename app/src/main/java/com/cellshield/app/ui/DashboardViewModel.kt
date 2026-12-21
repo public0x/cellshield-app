@@ -85,6 +85,15 @@ class DashboardViewModel(private val application: Application) : ViewModel() {
         }
     }
 
+    fun clearHistory() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { historyDao.clearHistory() }
+                .onFailure { error ->
+                    android.util.Log.e("DashboardViewModel", "Could not clear local history", error)
+                }
+        }
+    }
+
     // ============ BTS DETECTION FUNCTIONS ============
 
     /**
