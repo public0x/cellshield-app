@@ -20,6 +20,7 @@ base station.** They test software behaviour only.
 | 2G with LTE visible | Active network is 2G while LTE is also visible | Weak indicator only |
 | Rapid visible-cell count change | Visible count changes sharply over recent samples | Weak indicator only |
 | Missing cell data | No cell observations are available | Inconclusive, not a clean bill of health |
+| Invalid cell identity | Android sentinel, malformed, or out-of-range cell ID | Record excluded from scoring and valid-cell counts |
 
 ## Rules for adding real observations
 
@@ -48,8 +49,10 @@ with documented ground truth and normal-network baselines.
 ## Measurement validation regression coverage
 
 The current input adapter rejects unsupported radio technologies, blank/unknown
-cell identifiers, malformed operator identifiers, and signal values outside the
-broad plausible received-power range (-160 to -1 dBm). Android sentinel values
+cell identifiers and cell IDs outside the documented identifier width for GSM,
+WCDMA, LTE, or NR. These records are excluded from both anomaly scoring and the
+cell counts shown to the user. Signal values outside the broad plausible
+received-power range (-160 to -1 dBm) are treated as unavailable. Android sentinel values
 such as `Int.MAX_VALUE` are therefore treated as unavailable, not as extreme
 signal measurements.
 
