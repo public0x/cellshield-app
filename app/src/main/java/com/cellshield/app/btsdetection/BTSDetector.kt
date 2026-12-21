@@ -68,7 +68,7 @@ class BTSDetector(private val context: Context) {
             return DetectionResult(
                 isThreats = shouldAlert,
                 riskLevel = enhancedResult.riskLevel,
-                confidence = getConfidenceLevel(),
+                confidence = "LOW",
                 suspiciousCells = enhancedResult.suspiciousCells.toList(),
                 detectionReasons = enhancedResult.detectionReasons,
                 isDowngrade = enhancedResult.isDowngrade,
@@ -150,7 +150,7 @@ class BTSDetector(private val context: Context) {
                     cellId = cellId,
                     operator = operator.takeIf { it.length >= 5 },
                     isRegistered = cellInfo.isRegistered,
-                    signalDbm = signalDbm.toIntOrNull()
+                    signalDbm = signalDbm.toIntOrNull()?.takeIf { it in -160..-1 }
                 )
             } catch (_: SecurityException) {
                 null
