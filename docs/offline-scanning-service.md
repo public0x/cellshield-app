@@ -20,10 +20,16 @@ polling interval to avoid unnecessarily aggressive telephony polling and battery
   without marking itself as running or retaining a sticky restart request.
 - If a required permission is revoked during a scan, the service ends the session
   instead of repeatedly polling and logging permission failures.
+- A small local SharedPreferences marker records the active session start time.
+  On the next successful service start, an outstanding marker is converted into
+  an "interrupted" history event before a new session is recorded.
+- The scan loop waits for session recovery, marker persistence, and the new
+  session-start history write to complete. If initialization cannot be persisted,
+  scanning does not begin.
 - Shutdown cancels and awaits the in-flight scan before reading final counters.
   The session-start history write is also awaited before the normal or best-effort
-  teardown summary write, preserving logical ordering when storage remains
-  available.
+  teardown summary write. The active marker is cleared only after a summary is
+  successfully stored.
 
 ## Persistence limits
 
