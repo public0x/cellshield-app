@@ -20,8 +20,9 @@ polling interval to avoid unnecessarily aggressive telephony polling and battery
   without marking itself as running or retaining a sticky restart request.
 - If a required permission is revoked during a scan, the service ends the session
   instead of repeatedly polling and logging permission failures.
-- The session-start history write is awaited before the normal or best-effort
-  teardown summary write, preserving their logical order when storage remains
+- Shutdown cancels and awaits the in-flight scan before reading final counters.
+  The session-start history write is also awaited before the normal or best-effort
+  teardown summary write, preserving logical ordering when storage remains
   available.
 
 ## Persistence limits
