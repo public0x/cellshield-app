@@ -23,8 +23,6 @@ import com.cellshield.app.btsdetection.BTSNotificationManager
 import com.cellshield.app.data.DetectionEvent
 import com.cellshield.app.MainApplication
 import kotlinx.coroutines.*
-import java.text.SimpleDateFormat
-import java.util.*
 
 class BTSDetectionService : Service() {
 
@@ -63,7 +61,6 @@ class BTSDetectionService : Service() {
     private val anomalyHistoryPolicy = AnomalyHistoryPolicy(ANOMALY_HISTORY_COOLDOWN_MS)
     private var sessionStartedAt = 0L
     private var sessionSummarySaved = false
-    private var lastThreatTime = 0L
 
 
     override fun onCreate() {
@@ -444,7 +441,6 @@ class BTSDetectionService : Service() {
         withContext(Dispatchers.IO) {
             try {
                 threatCount++
-                lastThreatTime = System.currentTimeMillis()
 
                 // Determine severity
                 val severity = when {
@@ -507,7 +503,7 @@ class BTSDetectionService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("🛡️ CellShield Active")
-            .setContentText("Monitoring network for suspicious activity...")
+            .setContentText("Collecting cellular observations...")
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
@@ -542,16 +538,9 @@ class BTSDetectionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        val lastThreatText = if (threatCount > 0) {
-            " | Last threat: ${timeFormatter.format(Date(lastThreatTime))}"
-        } else {
-            ""
-        }
-
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("🛡️ CellShield Active")
-            .setContentText("Scans: $detectionCount | Threats: $threatCount$lastThreatText")
+            .setContentText("Scans: $detectionCount | Anomaly scans: $anomalyScanCount")
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
