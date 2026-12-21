@@ -17,7 +17,8 @@ base station.** They test software behaviour only.
 | Roaming/operator difference | SIM and serving-network identifiers differ | Informational; roaming may explain it |
 | Very strong signal | One cell reports a very strong signal | Informational; signal strength alone is insufficient |
 | Mixed radio technologies | LTE, NR and WCDMA are visible | Informational; coexistence is normal |
-| 2G with LTE visible | Active network is 2G while LTE is also visible | Weak indicator only |
+| 2G with same-operator LTE/NR visible | Active network is 2G and a visible LTE/NR cell reports the same serving PLMN | Weak indicator only |
+| 2G with different/unknown LTE operator | Higher-generation cell belongs to another operator or its PLMN is unavailable | Informational only; no downgrade score |
 | Rapid visible-cell count change | Visible count changes sharply over recent samples | Weak indicator only |
 | Missing cell data | No cell observations are available | Inconclusive, not a clean bill of health |
 | Invalid cell identity | Android sentinel, malformed, or out-of-range cell ID | Record excluded from scoring and valid-cell counts |
@@ -56,8 +57,11 @@ received-power range (-160 to -1 dBm) are treated as unavailable. Android sentin
 such as `Int.MAX_VALUE` are therefore treated as unavailable, not as extreme
 signal measurements.
 
-Repeated weak indicators remain capped at a score of 2. They do not identify a
-cell as fake, establish a downgrade, or trigger a threat notification. The score
+The 2G coexistence indicator is counted only when the serving PLMN and visible
+LTE/NR cell PLMN match. Different or unavailable PLMN data does not increase
+the score. Repeated weak indicators remain capped at a score of 2. They do not
+identify a cell as fake, establish a confirmed downgrade, or trigger a
+confirmed-threat notification. The score
 is an internal anomaly indicator, not a probability or confidence percentage.
 
 ## Alerting limitation
