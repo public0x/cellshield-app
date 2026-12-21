@@ -85,13 +85,28 @@ internal object DetectionHeuristics {
             reasons += "Very strong signal observed on $veryStrongSignals cell(s); signal strength alone is not evidence of a fake base station"
         }
 
-        val hasHigherGenerationCell = cells.any {
+        // Only compare against higher-generation cells whose PLMN matches the
+        // currently registered network. A nearby cell from another operator
+        // does not establish that this device could have stayed on that network.
+        // If Android omits either operator identity, keep the assessment neutral.
+        val servingOperator = observation.networkOperator
+            .filter(Char::isDigit)
+            .takeIf { it.length in 5..6 }
+        val hasSameOperatorHigherGenerationCell = servingOperator != null && cells.any { cell ->
+            val isHigherGeneration = cell.technology.equals("LTE", ignoreCase = true) ||
+                cell.technology.equals("NR", ignoreCase = true)
+            val cellOperator = cell.operator?.filter(Char::isDigit)
+            isHigherGeneration && cellOperator == servingOperator
+        }
+        val hasAnyHigherGenerationCell = cells.any {
             it.technology.equals("LTE", ignoreCase = true) ||
                 it.technology.equals("NR", ignoreCase = true)
         }
-        if (observation.activeNetworkIs2G && hasHigherGenerationCell) {
+        if (observation.activeNetworkIs2G && hasSameOperatorHigherGenerationCell) {
             risk += 1
-            reasons += "2G is active while LTE/5G cells are visible; this is a weak indicator and does not establish a forced downgrade"
+            reasons += "2G is active while a same-operator LTE/5G cell is visible; this is a weak indicator and does not establish a forced downgrade"
+        } else if (observation.activeNetworkIs2G && hasAnyHigherGenerationCell) {
+            reasons += "2G is active while LTE/5G is visible, but operator identity does not confirm that the higher-generation cell belongs to the serving network; no downgrade indicator was counted"
         }
 
         val recentCounts = observation.recentCellCounts.filter { it >= 0 }
