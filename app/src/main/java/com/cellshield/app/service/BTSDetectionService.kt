@@ -51,6 +51,10 @@ class BTSDetectionService : Service() {
 
     private var detectionCount = 0
     private var threatCount = 0
+    private var anomalyScanCount = 0
+    private var highestObservedRisk = 0
+    private var sessionStartedAt = 0L
+    private var sessionSummarySaved = false
     private var lastThreatTime = 0L
 
 
@@ -86,6 +90,12 @@ class BTSDetectionService : Service() {
         }
 
         isServiceRunning = true
+        detectionCount = 0
+        threatCount = 0
+        anomalyScanCount = 0
+        highestObservedRisk = 0
+        sessionStartedAt = System.currentTimeMillis()
+        sessionSummarySaved = false
         android.util.Log.d("BTSDetectionService", "Starting detection service")
 
         // Start as foreground service
@@ -97,6 +107,21 @@ class BTSDetectionService : Service() {
             )
         } else {
             startForeground(NOTIFICATION_ID, createForegroundNotification())
+        }
+
+        // Record the beginning of this local scanning session.
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching {
+                historyDao.insertEvent(
+                    DetectionEvent(
+                        title = "Scan session started",
+                        details = "CellShield began monitoring the cellular network. Individual routine scans are summarized at the end of the session.",
+                        severity = "Info"
+                    )
+                )
+            }.onFailure { error ->
+                android.util.Log.e("BTSDetectionService", "Could not save session start", error)
+            }
         }
 
         // Start detection loop
@@ -123,8 +148,32 @@ class BTSDetectionService : Service() {
         serviceJob?.cancel()
         serviceJob = null
 
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        if (sessionStartedAt > 0L && !sessionSummarySaved) {
+            sessionSummarySaved = true
+            val endedAt = System.currentTimeMillis()
+            val durationSeconds = ((endedAt - sessionStartedAt).coerceAtLeast(0L)) / 1000L
+            serviceScope.launch(Dispatchers.IO) {
+                runCatching {
+                    historyDao.insertEvent(
+                        DetectionEvent(
+                            title = "Scan session summary",
+                            details = "Duration: ${durationSeconds}s | Completed scans: $detectionCount | Scans with anomaly indicators: $anomalyScanCount | Threat events: $threatCount | Highest observed risk score: $highestObservedRisk. Anomaly indicators are not proof of a fake base station.",
+                            timestamp = endedAt,
+                            severity = "Info"
+                        )
+                    )
+                }.onFailure { error ->
+                    android.util.Log.e("BTSDetectionService", "Could not save session summary", error)
+                }
+                withContext(Dispatchers.Main) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        } else {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     /**
@@ -136,6 +185,10 @@ class BTSDetectionService : Service() {
                 val result = btsDetector.detectFakeBTS(telephonyManager)
 
                 detectionCount++
+                highestObservedRisk = maxOf(highestObservedRisk, result.riskLevel)
+                if (result.isThreats || result.riskLevel > 0) {
+                    anomalyScanCount++
+                }
 
                 // 🔥 Broadcast result to ViewModel/UI
                 com.cellshield.app.btsdetection.DetectionBroadcaster.broadcast(result)
