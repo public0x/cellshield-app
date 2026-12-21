@@ -42,7 +42,7 @@ class BTSNotificationManager(private val context: Context) {
                 "Critical Threats",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Alerts for high-confidence fake BTS detections"
+                description = "Alerts reserved for independently validated security findings"
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 500, 250, 500)
                 setShowBadge(true)
@@ -54,7 +54,7 @@ class BTSNotificationManager(private val context: Context) {
                 "Moderate Threats",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Alerts for suspicious network activity"
+                description = "Alerts for network findings that need review"
                 enableVibration(true)
                 setShowBadge(true)
             }
@@ -127,8 +127,8 @@ class BTSNotificationManager(private val context: Context) {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_HIGH)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle("🚨 CRITICAL: Fake BTS Detected!")
-            .setContentText("High confidence threat detected. Risk level: ${result.riskLevel}/10")
+            .setContentTitle("High-priority network finding")
+            .setContentText("A high-priority finding was raised. Indicator score: ${result.riskLevel}/2")
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText(buildNotificationText(result)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -174,7 +174,7 @@ class BTSNotificationManager(private val context: Context) {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_MEDIUM)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("⚠️ Suspicious Network Activity")
-            .setContentText("Potential threat detected. Confidence: ${result.confidence}")
+            .setContentText("Network anomaly requires review. This is not confirmation of a fake base station.")
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText(buildNotificationText(result)))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -208,7 +208,7 @@ class BTSNotificationManager(private val context: Context) {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_LOW)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Network Alert")
-            .setContentText("Unusual network behavior detected")
+            .setContentText("Cellular anomaly observation recorded")
             .setStyle(NotificationCompat.BigTextStyle()
                 .bigText(buildNotificationText(result)))
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -229,13 +229,9 @@ class BTSNotificationManager(private val context: Context) {
      */
     private fun buildNotificationText(result: DetectionResult): String {
         return buildString {
-            appendLine("Risk Level: ${result.riskLevel}/10")
-            appendLine("Confidence: ${result.confidence}")
+            appendLine("Indicator score: ${result.riskLevel.coerceIn(0, 2)}/2")
+            appendLine("Validation: not independently confirmed")
             appendLine("Cells Detected: ${result.cellCount}")
-
-            if (result.isDowngrade) {
-                appendLine("\n⚠️ Network Downgrade Detected")
-            }
 
             if (result.detectionReasons.isNotEmpty()) {
                 appendLine("\nReasons:")
@@ -244,7 +240,7 @@ class BTSNotificationManager(private val context: Context) {
                 }
             }
 
-            appendLine("\nOperator: ${result.networkOperator}")
+            appendLine("\nServing operator: ${result.networkOperator}")
         }
     }
 
