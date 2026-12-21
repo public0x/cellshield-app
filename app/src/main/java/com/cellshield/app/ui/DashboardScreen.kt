@@ -494,7 +494,14 @@ private fun NetworkScreen(
         item {
             NetworkSummaryCard(result)
         }
-        if (result?.cellDetails.isNullOrEmpty()) {
+        if (result?.errorMessage != null) {
+            item {
+                EmptyState(
+                    title = "Observation unavailable",
+                    body = result.errorMessage ?: "Android did not return cellular information."
+                )
+            }
+        } else if (result?.cellDetails.isNullOrEmpty()) {
             item {
                 EmptyState(
                     title = if (isScanning) "Waiting for cell data" else "No observations available",
