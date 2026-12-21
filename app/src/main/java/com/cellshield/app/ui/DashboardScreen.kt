@@ -86,7 +86,6 @@ fun DashboardScreen(
     val userTelco = "Cellular network"
     val userPhotoUrl: String? = null
     var scanning by remember { mutableStateOf(false) }
-    val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     val history by viewModel.historyEvents.collectAsStateWithLifecycle()
     val trends by viewModel.detectionTrends.collectAsStateWithLifecycle()
     val latestEvent by viewModel.latestEvent.collectAsStateWithLifecycle()
@@ -177,7 +176,7 @@ fun DashboardScreen(
                     latestEvent = latestEvent,
                     viewModel = viewModel // ✅ Pass viewModel
                 )
-                1 -> AlertsScreen(alerts = alerts)
+                1 -> AlertsScreen()
                 2 -> MapScreen()
                 3 -> HistoryScreen(history = history)
                 4 -> SettingsScreen(navController)
@@ -621,73 +620,12 @@ fun HomeScreen(
 
 /* ----------------------- AlertsScreen ----------------------- */
 @Composable
-fun AlertsScreen(alerts: List<Alert>) {
-    if (alerts.isEmpty()) {
-        Box(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 32.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.lottie_secure))
-                LottieAnimation(
-                    composition = composition,
-                    iterations = LottieConstants.IterateForever,
-                    modifier = Modifier.size(250.dp)
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    "All Clear!",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Color.White
-                )
-                Text(
-                    "No active threats detected. We'll notify you if anything suspicious appears.",
-                    color = LightBlue.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-    } else {
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(alerts) { alert ->
-                val (iconColor, bgColor) = when (alert.severity) {
-                    "High" -> ErrorRed to ErrorRed.copy(alpha = 0.1f)
-                    "Medium" -> Color(0xFFFFA500) to Color(0xFFFFA500).copy(alpha = 0.1f)
-                    else -> Cyan to Cyan.copy(alpha = 0.1f)
-                }
-                AlertListItem(
-                    icon = Icons.Filled.Warning,
-                    iconColor = iconColor,
-                    title = alert.title,
-                    location = if (alert.operator.isNotEmpty()) "Operator: ${alert.operator}" else alert.location,
-                    severity = alert.severity,
-                    severityColor = iconColor,
-                    severityBgColor = bgColor
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun AlertListItem(icon: ImageVector, iconColor: Color, title: String, location: String, severity: String, severityColor: Color, severityBgColor: Color) {
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
-        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(imageVector = icon, contentDescription = title, tint = iconColor, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge.copy(color = Color.White, fontWeight = FontWeight.Bold))
-                Text(location, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
-            }
-            Text(
-                severity,
-                color = severityColor,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .background(severityBgColor, RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+fun AlertsScreen() {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Filled.NotificationsNone, contentDescription = null, tint = Cyan, modifier = Modifier.size(42.dp))
+            Text("No alerts yet", style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text("Detection events are saved locally in History. CellShield does not use a shared alert feed.", color = LightBlue, textAlign = TextAlign.Center)
         }
     }
 }
