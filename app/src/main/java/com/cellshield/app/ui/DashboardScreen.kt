@@ -301,8 +301,14 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.width(16.dp))
                 Column {
-                    Text(userPhone, style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
-                    Text(userTelco, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(
+                        userPhone,
+                        style = MaterialTheme.typography.titleMedium.copy(color = Color.White)
+                    )
+                    Text(
+                        userTelco,
+                        style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
+                    )
                 }
                 Spacer(Modifier.weight(1f))
             }
@@ -310,7 +316,10 @@ fun HomeScreen(
 
         // Network scanning card
         item {
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = SurfaceBlue)) {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -318,7 +327,10 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Network Scanning", style = MaterialTheme.typography.titleMedium.copy(color = Color.White))
+                    Text(
+                        "Network Scanning",
+                        style = MaterialTheme.typography.titleMedium.copy(color = Color.White)
+                    )
                     Switch(
                         checked = scanning,
                         onCheckedChange = { toggledOn ->
@@ -390,18 +402,40 @@ fun HomeScreen(
             val (threatLevel, threatColor, threatDescription) = remember(scanning, currentResult) {
                 val Orange = Color(0xFFFFA500)
                 when {
-                    scanning && currentResult == null -> Triple("Scanning...", Cyan, "Analyzing network...")
-                    currentResult?.errorMessage != null -> Triple("Error", ErrorRed, currentResult.errorMessage ?: "Unknown error")
+                    scanning && currentResult == null -> Triple(
+                        "Scanning...",
+                        Cyan,
+                        "Analyzing network..."
+                    )
+
+                    currentResult?.errorMessage != null -> Triple(
+                        "Error",
+                        ErrorRed,
+                        currentResult.errorMessage ?: "Unknown error"
+                    )
+
                     currentResult?.isThreats == true && currentResult.confidence == "HIGH" -> {
-                        Triple("HIGH RISK", ErrorRed, "High-risk anomaly observed — further validation required")
+                        Triple(
+                            "HIGH RISK",
+                            ErrorRed,
+                            "High-risk anomaly observed — further validation required"
+                        )
                     }
+
                     currentResult?.isThreats == true && currentResult.confidence == "MEDIUM" -> {
                         Triple("MODERATE", Orange, "Anomalous network indicators observed")
                     }
+
                     currentResult?.isThreats == true -> {
                         Triple("LOW RISK", Orange, "Weak anomaly indicators observed")
                     }
-                    currentResult != null -> Triple("NO STRONG INDICATORS", Cyan, "No strong indicators observed; this does not guarantee the network is safe")
+
+                    currentResult != null -> Triple(
+                        "NO STRONG INDICATORS",
+                        Cyan,
+                        "No strong indicators observed; this does not guarantee the network is safe"
+                    )
+
                     else -> Triple("IDLE", LightBlue, "Enable scanning to monitor network")
                 }
             }
@@ -412,7 +446,10 @@ fun HomeScreen(
                 colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Current Threat Level", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
+                    Text(
+                        "Current Threat Level",
+                        style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue)
+                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = threatLevel,
@@ -430,7 +467,10 @@ fun HomeScreen(
                             )
                         }
                     }
-                    Text(threatDescription, style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(
+                        threatDescription,
+                        style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
+                    )
 
                     Spacer(Modifier.height(16.dp))
                     Divider(color = LightBlue.copy(alpha = 0.2f))
@@ -497,7 +537,11 @@ fun HomeScreen(
                                     showCountermeasuresDialog = true
                                 }
                             ) {
-                                Text("Countermeasures →", color = ErrorRed, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Countermeasures →",
+                                    color = ErrorRed,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
 
@@ -506,7 +550,11 @@ fun HomeScreen(
                         currentResult.detectionReasons.forEach { reason ->
                             Row(modifier = Modifier.padding(vertical = 4.dp)) {
                                 Text("• ", color = ErrorRed)
-                                Text(reason, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    reason,
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
                             }
                         }
 
@@ -539,8 +587,14 @@ fun HomeScreen(
                 colors = CardDefaults.cardColors(containerColor = SurfaceBlue)
             ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("FBTS Detection Trends", style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue))
-                    Text("Number of FBTS", style = MaterialTheme.typography.bodySmall.copy(color = LightBlue))
+                    Text(
+                        "FBTS Detection Trends",
+                        style = MaterialTheme.typography.bodyMedium.copy(color = LightBlue)
+                    )
+                    Text(
+                        "Number of FBTS",
+                        style = MaterialTheme.typography.bodySmall.copy(color = LightBlue)
+                    )
                     Spacer(Modifier.height(8.dp))
                     val trendData = remember(trends) {
                         if (trends.isEmpty()) return@remember emptyList()
@@ -556,7 +610,10 @@ fun HomeScreen(
                     ) {
                         if (trendData.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("No trend data available", color = LightBlue.copy(alpha = 0.7f))
+                                Text(
+                                    "No trend data available",
+                                    color = LightBlue.copy(alpha = 0.7f)
+                                )
                             }
                         } else {
                             trendData.forEach { weight ->
@@ -579,7 +636,7 @@ fun HomeScreen(
                 }
             }
         }
-
+    }
         // Community reviews were removed in offline-only mode.
     // Battery Warning Dialog
     if (showBatteryWarningDialog) {
