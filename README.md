@@ -60,6 +60,7 @@ On macOS/Linux:
 ```bash
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
+./gradlew assembleRelease
 ```
 
 The debug APK is generated at:
