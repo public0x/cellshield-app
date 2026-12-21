@@ -533,38 +533,57 @@ class BTSDetectionService : Service() {
         if (sessionStartedAt > 0L && !sessionSummarySaved) {
             sessionSummarySaved = true
             val endedAt = System.currentTimeMillis()
-            val durationSeconds = ((endedAt - sessionStartedAt).coerceAtLeast(0L)) / 1000L
+            val startedAt = sessionStartedAt
+            val durationSeconds = ((endedAt - startedAt).coerceAtLeast(0L)) / 1000L
             val pendingStartRecord = sessionStartJob
+
+            // This cleanup coroutine is deliberately independent from serviceScope.
+            // Do not cancel serviceScope until its session-start Deferred has finished:
+            // cancelling it here would cancel the very write we need to await.
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                // Best effort: wait for the in-flight scan and start record before
-                // taking counters and recording the unexpected end.
-                pendingScanJob?.join()
-                val sessionInitialized = runCatching {
-                    pendingStartRecord?.await() == true
-                }.getOrDefault(false)
-                if (sessionInitialized) {
-                    val scans = detectionCount
-                    val anomalyScans = anomalyScanCount
-                    val threats = threatCount
-                    val highestRisk = highestObservedRisk
-                    val summarySaved = runCatching {
-                        historyDao.insertEvent(
-                            DetectionEvent(
-                                title = "Scan session ended unexpectedly",
-                                details = "Duration: ${durationSeconds}s | Completed scans: $scans | Scans with anomaly indicators: $anomalyScans | Threat events: $threats | Highest observed risk score: $highestRisk. The service ended without a normal stop request. Anomaly indicators are not proof of a fake base station.",
-                                timestamp = endedAt,
-                                severity = "Info"
+                try {
+                    // Best effort: wait for the in-flight scan and start record before
+                    // taking counters and recording the unexpected end.
+                    pendingScanJob?.join()
+                    val sessionInitialized = runCatching {
+                        pendingStartRecord?.await() == true
+                    }.getOrDefault(false)
+
+                    if (sessionInitialized) {
+                        val scans = detectionCount
+                        val anomalyScans = anomalyScanCount
+                        val threats = threatCount
+                        val highestRisk = highestObservedRisk
+                        val summarySaved = runCatching {
+                            historyDao.insertEvent(
+                                DetectionEvent(
+                                    title = "Scan session ended unexpectedly",
+                                    details = "Duration: ${durationSeconds}s | Completed scans: $scans | Scans with anomaly indicators: $anomalyScans | Threat events: $threats | Highest observed risk score: $highestRisk. The service ended without a normal stop request. Anomaly indicators are not proof of a fake base station.",
+                                    timestamp = endedAt,
+                                    severity = "Info"
+                                )
                             )
+                        }.onFailure { error ->
+                            android.util.Log.e("BTSDetectionService", "Could not save teardown summary", error)
+                        }.isSuccess
+
+                        if (summarySaved) clearActiveSessionMarker(startedAt)
+                    } else {
+                        android.util.Log.w(
+                            "BTSDetectionService",
+                            "Skipping teardown summary because session initialization did not complete"
                         )
-                    }.onFailure { error ->
-                        android.util.Log.e("BTSDetectionService", "Could not save teardown summary", error)
-                    }.isSuccess
-                    if (summarySaved) clearActiveSessionMarker(sessionStartedAt)
+                    }
+                } finally {
+                    // Cancel remaining service-owned work only after the pending
+                    // persistence operation has completed or failed.
+                    serviceScope.cancel()
                 }
             }
+        } else {
+            serviceScope.cancel()
         }
 
-        serviceScope.cancel()
         super.onDestroy()
         android.util.Log.d("BTSDetectionService", "Service destroyed")
     }
