@@ -38,6 +38,7 @@ class BTSDetectionService : Service() {
         const val ACTION_STOP = "ACTION_STOP"
 
         private const val SCAN_INTERVAL_MS = 10_000L // Avoid aggressive polling and reduce battery/API pressure
+        private const val ANOMALY_HISTORY_COOLDOWN_MS = 5 * 60_000L
 
         // Service state
         @Volatile
@@ -59,6 +60,7 @@ class BTSDetectionService : Service() {
     private var threatCount = 0
     private var anomalyScanCount = 0
     private var highestObservedRisk = 0
+    private var lastAnomalyRecordAt = 0L
     private var sessionStartedAt = 0L
     private var sessionSummarySaved = false
     private var lastThreatTime = 0L
@@ -156,6 +158,7 @@ class BTSDetectionService : Service() {
         threatCount = 0
         anomalyScanCount = 0
         highestObservedRisk = 0
+        lastAnomalyRecordAt = 0L
         sessionStartedAt = 0L
         sessionSummarySaved = true
 
@@ -349,7 +352,13 @@ class BTSDetectionService : Service() {
                 // Update foreground notification with stats
                 updateForegroundNotification()
 
-                // Handle threats
+                // Record a rate-limited observation for the local history. Weak indicators
+                // are not promoted to fake-base-station alerts or countermeasures.
+                if (result.riskLevel > 0) {
+                    recordAnomalyObservation(result)
+                }
+
+                // This remains reserved for a future independently validated detector.
                 if (result.isThreats) {
                     handleThreatDetection(result)
                 }
@@ -373,7 +382,43 @@ class BTSDetectionService : Service() {
     }
 
     /**
-     * Handle detected threats
+     * Persist weak anomaly observations without presenting them as confirmed threats.
+     * At most one observation is recorded per cooldown window to avoid filling
+     * local history with an entry for every ten-second scan.
+     */
+    private suspend fun recordAnomalyObservation(result: com.cellshield.app.btsdetection.DetectionResult) {
+        val now = System.currentTimeMillis()
+        if (lastAnomalyRecordAt > 0L && now - lastAnomalyRecordAt < ANOMALY_HISTORY_COOLDOWN_MS) {
+            return
+        }
+
+        val details = buildString {
+            appendLine("Indicator score: ${result.riskLevel.coerceIn(0, 2)}/2")
+            result.detectionReasons.take(4).forEach { appendLine("• $it") }
+            append("These are weak observations, not confirmation of a fake base station.")
+        }
+        val saved = runCatching {
+            historyDao.insertEvent(
+                DetectionEvent(
+                    title = "Network anomaly indicators observed",
+                    details = details,
+                    timestamp = now,
+                    severity = "Info",
+                    signalStrength = result.cellDetails
+                        .firstOrNull { it.isRegistered }
+                        ?.signalStrength
+                        ?.takeIf { it in -160..-1 }
+                )
+            )
+        }.onFailure { error ->
+            android.util.Log.e("BTSDetectionService", "Could not save anomaly observation", error)
+        }.isSuccess
+
+        if (saved) lastAnomalyRecordAt = now
+    }
+
+    /**
+     * Handle a future independently validated threat classification.
      */
     private suspend fun handleThreatDetection(result: com.cellshield.app.btsdetection.DetectionResult) {
         withContext(Dispatchers.IO) {
