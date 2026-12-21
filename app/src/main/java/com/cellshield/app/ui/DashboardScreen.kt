@@ -180,7 +180,8 @@ fun DashboardScreen(
                 modifier = Modifier.padding(padding),
                 permissionsGranted = permissions.hasPermissions,
                 onRequestPermissions = permissions.requestPermissions,
-                onOpenResponseGuide = { showResponseGuide = true }
+                onOpenResponseGuide = { showResponseGuide = true },
+                onClearHistory = viewModel::clearHistory
             )
         }
     }
@@ -716,9 +717,11 @@ private fun SettingsPanel(
     modifier: Modifier,
     permissionsGranted: Boolean,
     onRequestPermissions: () -> Unit,
-    onOpenResponseGuide: () -> Unit
+    onOpenResponseGuide: () -> Unit,
+    onClearHistory: () -> Unit
 ) {
     val context = LocalContext.current
+    var showClearHistoryConfirmation by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
@@ -792,6 +795,18 @@ private fun SettingsPanel(
         }
         item {
             SettingsCard(
+                icon = Icons.Filled.DeleteOutline,
+                title = "Local history",
+                body = "Delete all saved scan-session records and anomaly observations from this device.",
+                action = {
+                    OutlinedButton(onClick = { showClearHistoryConfirmation = true }) {
+                        Text("Clear local history")
+                    }
+                }
+            )
+        }
+        item {
+            SettingsCard(
                 icon = Icons.Filled.HealthAndSafety,
                 title = "Response guidance",
                 body = "Review optional, user-controlled steps for reducing cellular exposure. CellShield will never toggle radio settings automatically.",
@@ -800,6 +815,22 @@ private fun SettingsPanel(
                 }
             )
         }
+    if (showClearHistoryConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryConfirmation = false },
+            title = { Text("Clear local history?") },
+            text = { Text("This permanently deletes all saved scan-session records and anomaly observations from this device. Export anything you want to keep first.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearHistoryConfirmation = false
+                    onClearHistory()
+                }) { Text("Delete history", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryConfirmation = false }) { Text("Cancel") }
+            }
+        )
+    }
         item {
             NoteCard(
                 title = "Research limitation",
