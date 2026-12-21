@@ -191,8 +191,8 @@ class BTSDetectionService : Service() {
             }
         } catch (error: RuntimeException) {
             android.util.Log.e("BTSDetectionService", "Unable to enter foreground mode; scanning will not start", error)
-            publishServiceError("Android could not start the foreground scanning service: ${error.message ?: "unknown system error"}")
             isServiceRunning = false
+            publishServiceError("Android could not start the foreground scanning service: ${error.message ?: "unknown system error"}")
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             stopSelf(startId)
             return false
@@ -264,8 +264,8 @@ class BTSDetectionService : Service() {
             }
             if (!sessionReady) {
                 android.util.Log.e("BTSDetectionService", "Session persistence could not be initialized; stopping without scanning")
-                publishServiceError("CellShield could not save the scan session locally, so monitoring was not started.")
                 isServiceRunning = false
+                publishServiceError("CellShield could not save the scan session locally, so monitoring was not started.")
                 sessionStartedAt = 0L
                 sessionSummarySaved = true
                 withContext(Dispatchers.Main) {
@@ -355,6 +355,7 @@ class BTSDetectionService : Service() {
                 val result = btsDetector.detectFakeBTS(telephonyManager)
 
                 if (result.errorMessage?.startsWith("Permission denied:") == true) {
+                    isServiceRunning = false
                     publishServiceError("A required permission was revoked. Monitoring has stopped.")
                     withContext(Dispatchers.Main) { stopDetection() }
                     return@withContext
