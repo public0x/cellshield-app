@@ -47,7 +47,8 @@ interface HistoryDao {
     @Query("""
         SELECT COUNT(*) as count, strftime('%Y-%m-%d', timestamp / 1000, 'unixepoch') as day
         FROM detection_history
-        WHERE severity = 'High' 
+        WHERE title = 'Network anomaly indicators observed'
+           OR severity IN ('High', 'Medium')
         GROUP BY day
         ORDER BY timestamp DESC
         LIMIT 7
