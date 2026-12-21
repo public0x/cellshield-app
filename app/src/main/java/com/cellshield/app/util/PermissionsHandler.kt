@@ -68,13 +68,7 @@ fun rememberBTSPermissionsState(
 
     val launcher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissionsMap ->
-        // Check if required permissions were granted
-        val hasLocation = (permissionsMap[Manifest.permission.ACCESS_FINE_LOCATION] == true) ||
-                (permissionsMap[Manifest.permission.ACCESS_COARSE_LOCATION] == true)
-
-        val hasPhoneState = permissionsMap[Manifest.permission.READ_PHONE_STATE] == true
-
+    ) { _ ->
         // Re-check the actual OS permission state rather than relying only
         // on the result map (which may omit permissions not shown by Android).
         val granted = checkRequiredPermissions()
@@ -82,7 +76,7 @@ fun rememberBTSPermissionsState(
         onPermissionsResult(granted)
     }
 
-    return remember(hasRequiredPermissions) {
+    return remember(hasRequiredPermissions, launcher) {
         BTSPermissionsState(
             hasPermissions = hasRequiredPermissions,
             requestPermissions = {
