@@ -205,7 +205,8 @@ class BTSDetectionService : Service() {
         android.util.Log.d("BTSDetectionService", "Stopping detection service")
 
         isServiceRunning = false
-        serviceJob?.cancel()
+        val pendingScanJob = serviceJob
+        pendingScanJob?.cancel()
         serviceJob = null
 
         if (sessionStartedAt > 0L && !sessionSummarySaved) {
@@ -214,13 +215,19 @@ class BTSDetectionService : Service() {
             val durationSeconds = ((endedAt - sessionStartedAt).coerceAtLeast(0L)) / 1000L
             val pendingStartRecord = sessionStartJob
             serviceScope.launch(Dispatchers.IO) {
-                // Preserve the logical order of the session's history records.
+                // Wait for any in-flight scan to finish before taking the final
+                // counters, then preserve start-before-summary history ordering.
+                pendingScanJob?.join()
                 pendingStartRecord?.join()
+                val finalDetectionCount = detectionCount
+                val finalAnomalyScanCount = anomalyScanCount
+                val finalThreatCount = threatCount
+                val finalHighestRisk = highestObservedRisk
                 runCatching {
                     historyDao.insertEvent(
                         DetectionEvent(
                             title = "Scan session summary",
-                            details = "Duration: ${durationSeconds}s | Completed scans: $detectionCount | Scans with anomaly indicators: $anomalyScanCount | Threat events: $threatCount | Highest observed risk score: $highestObservedRisk. Anomaly indicators are not proof of a fake base station.",
+                            details = "Duration: ${durationSeconds}s | Completed scans: $finalDetectionCount | Scans with anomaly indicators: $finalAnomalyScanCount | Threat events: $finalThreatCount | Highest observed risk score: $finalHighestRisk. Anomaly indicators are not proof of a fake base station.",
                             timestamp = endedAt,
                             severity = "Info"
                         )
@@ -435,20 +442,25 @@ class BTSDetectionService : Service() {
         // Best-effort recovery for service teardown paths that did not pass through
         // ACTION_STOP. Android can still kill the process without calling onDestroy,
         // so this is a fallback rather than a crash-proof persistence guarantee.
+        isServiceRunning = false
+        val pendingScanJob = serviceJob
+        pendingScanJob?.cancel()
+        serviceJob = null
+
         if (sessionStartedAt > 0L && !sessionSummarySaved) {
             sessionSummarySaved = true
             val endedAt = System.currentTimeMillis()
             val durationSeconds = ((endedAt - sessionStartedAt).coerceAtLeast(0L)) / 1000L
-            val scans = detectionCount
-            val anomalyScans = anomalyScanCount
-            val threats = threatCount
-            val highestRisk = highestObservedRisk
-
             val pendingStartRecord = sessionStartJob
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                // Best effort: allow the session-start insert to finish before
-                // recording the unexpected end.
+                // Best effort: wait for the in-flight scan and start record before
+                // taking counters and recording the unexpected end.
+                pendingScanJob?.join()
                 pendingStartRecord?.join()
+                val scans = detectionCount
+                val anomalyScans = anomalyScanCount
+                val threats = threatCount
+                val highestRisk = highestObservedRisk
                 runCatching {
                     historyDao.insertEvent(
                         DetectionEvent(
@@ -464,8 +476,6 @@ class BTSDetectionService : Service() {
             }
         }
 
-        isServiceRunning = false
-        serviceJob?.cancel()
         serviceScope.cancel()
         super.onDestroy()
         android.util.Log.d("BTSDetectionService", "Service destroyed")
