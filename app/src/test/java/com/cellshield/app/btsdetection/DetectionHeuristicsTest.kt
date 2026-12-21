@@ -12,7 +12,7 @@ class DetectionHeuristicsTest {
         operator: String? = "50212",
         registered: Boolean = true,
         signalDbm: Int? = -90
-    ) = CellObservation(technology, "cell-1", operator, registered, signalDbm)
+    ) = CellObservation(technology, "12345", operator, registered, signalDbm)
 
     @Test
     fun strongSignalAloneDoesNotCreateRiskOrFakeCellLabel() {
@@ -115,5 +115,35 @@ class DetectionHeuristicsTest {
         assertEquals(2, result.riskLevel)
         assertFalse(result.isDowngrade)
         assertTrue(result.suspiciousCells.isEmpty())
+    }
+
+    @Test
+    fun androidUnavailableAndOutOfRangeCellIdsAreRejected() {
+        assertFalse(DetectionHeuristics.isUsableCellIdentity("LTE", "-1"))
+        assertFalse(DetectionHeuristics.isUsableCellIdentity("LTE", "2147483647"))
+        assertFalse(DetectionHeuristics.isUsableCellIdentity("GSM", "65536"))
+        assertFalse(DetectionHeuristics.isUsableCellIdentity("NR", "68719476736"))
+        assertFalse(DetectionHeuristics.isUsableCellIdentity("UNKNOWN", "123"))
+    }
+
+    @Test
+    fun validMaximumWidthCellIdsAreAccepted() {
+        assertTrue(DetectionHeuristics.isUsableCellIdentity("GSM", "65535"))
+        assertTrue(DetectionHeuristics.isUsableCellIdentity("LTE", "268435455"))
+        assertTrue(DetectionHeuristics.isUsableCellIdentity("WCDMA", "268435455"))
+        assertTrue(DetectionHeuristics.isUsableCellIdentity("NR", "68719476735"))
+    }
+
+    @Test
+    fun recordsWithNumericSentinelIdsAreInconclusive() {
+        val result = DetectionHeuristics.evaluate(
+            DetectionObservation(
+                "50212", "50212", false,
+                listOf(cell().copy(cellId = "-1"), cell().copy(cellId = "2147483647")),
+                listOf(2)
+            )
+        )
+        assertEquals(0, result.riskLevel)
+        assertTrue(result.reasons.any { it.contains("inconclusive") })
     }
 }
