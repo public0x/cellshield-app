@@ -2,6 +2,7 @@ package com.cellshield.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -71,6 +72,7 @@ fun DashboardScreen(
 
     var selectedTab by remember { mutableStateOf(DashboardTab.OVERVIEW) }
     var showStartConfirmation by remember { mutableStateOf(false) }
+    var showResponseGuide by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -161,7 +163,8 @@ fun DashboardScreen(
                     else permissions.requestPermissions()
                 },
                 onStop = viewModel::stopScanning,
-                onOpenHistory = { selectedTab = DashboardTab.HISTORY }
+                onOpenHistory = { selectedTab = DashboardTab.HISTORY },
+                onOpenResponseGuide = { showResponseGuide = true }
             )
             DashboardTab.NETWORK -> NetworkScreen(
                 modifier = Modifier.padding(padding),
@@ -176,9 +179,14 @@ fun DashboardScreen(
             DashboardTab.SETTINGS -> SettingsPanel(
                 modifier = Modifier.padding(padding),
                 permissionsGranted = permissions.hasPermissions,
-                onRequestPermissions = permissions.requestPermissions
+                onRequestPermissions = permissions.requestPermissions,
+                onOpenResponseGuide = { showResponseGuide = true }
             )
         }
+    }
+
+    if (showResponseGuide) {
+        ResponseGuideDialog(onDismiss = { showResponseGuide = false })
     }
 
     if (showStartConfirmation) {
@@ -213,7 +221,8 @@ private fun OverviewScreen(
     history: List<DetectionEvent>,
     onStart: () -> Unit,
     onStop: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    onOpenResponseGuide: () -> Unit
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -240,7 +249,8 @@ private fun OverviewScreen(
                 result = result,
                 status = status,
                 onStart = onStart,
-                onStop = onStop
+                onStop = onStop,
+                onOpenResponseGuide = onOpenResponseGuide
             )
         }
         item {
@@ -284,7 +294,8 @@ private fun MonitoringCard(
     result: DetectionResult?,
     status: String,
     onStart: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onOpenResponseGuide: () -> Unit
 ) {
     val hasError = result?.errorMessage != null
     val hasNoUsableCells = result != null && result.cellCount == 0
@@ -417,6 +428,11 @@ private fun MonitoringCard(
                         Spacer(Modifier.width(6.dp))
                         Text("Start")
                     }
+                }
+            }
+            if (risk > 0) {
+                TextButton(onClick = onOpenResponseGuide) {
+                    Text("Review response guidance")
                 }
             }
         }
@@ -699,7 +715,8 @@ private fun HistoryEventCard(event: DetectionEvent) {
 private fun SettingsPanel(
     modifier: Modifier,
     permissionsGranted: Boolean,
-    onRequestPermissions: () -> Unit
+    onRequestPermissions: () -> Unit,
+    onOpenResponseGuide: () -> Unit
 ) {
     val context = LocalContext.current
     LazyColumn(
@@ -771,6 +788,16 @@ private fun SettingsPanel(
                 title = "About CellShield",
                 body = "Proactive detection and mitigation research for fake base stations. Version " +
                     BuildConfig.VERSION_NAME + ". Detection output is heuristic and cannot independently confirm whether a base station is fake."
+            )
+        }
+        item {
+            SettingsCard(
+                icon = Icons.Filled.HealthAndSafety,
+                title = "Response guidance",
+                body = "Review optional, user-controlled steps for reducing cellular exposure. CellShield will never toggle radio settings automatically.",
+                action = {
+                    OutlinedButton(onClick = onOpenResponseGuide) { Text("Open response guide") }
+                }
             )
         }
         item {
@@ -889,6 +916,55 @@ private fun EmptyState(title: String, body: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
+    }
+}
+
+@Composable
+private fun ResponseGuideDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Response guidance") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "CellShield currently reports weak indicators only. These observations do not confirm that a fake base station is present."
+                )
+                Text(
+                    "• If you choose to disconnect temporarily, open Airplane mode settings and enable it manually. This disconnects cellular calls, SMS and mobile data."
+                )
+                Text(
+                    "• If your device and carrier provide a 2G network option, review it in Mobile network settings. Disabling 2G may reduce coverage or affect service availability."
+                )
+                Text(
+                    "• A VPN can protect some app internet traffic after its tunnel is established. It does not protect cellular voice, SMS or radio signalling."
+                )
+                Text(
+                    "• If unusual behaviour persists, contact your mobile carrier and record the time and network conditions."
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                openSystemSettings(context, Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+            }) { Text("Airplane mode settings") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = {
+                    openSystemSettings(context, Settings.ACTION_NETWORK_OPERATOR_SETTINGS)
+                }) { Text("Mobile network") }
+                TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        }
+    )
+}
+
+private fun openSystemSettings(context: Context, action: String) {
+    runCatching {
+        context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        Toast.makeText(context, "This settings page is not available on this device.", Toast.LENGTH_LONG).show()
     }
 }
 
