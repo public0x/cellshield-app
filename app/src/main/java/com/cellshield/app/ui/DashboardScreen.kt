@@ -41,7 +41,6 @@ import com.airbnb.lottie.compose.rememberLottieComposition
 import com.cellshield.app.BuildConfig
 import com.cellshield.app.R
 import com.cellshield.app.Screen
-import com.cellshield.app.auth.AuthManager
 import com.cellshield.app.data.Alert
 import com.cellshield.app.data.DailyTrend
 import com.cellshield.app.data.DetectionEvent
@@ -97,10 +96,10 @@ fun DashboardScreen(
         Icons.Filled.Settings
     )
 
-    val userProfile by AuthManager.userProfileState.collectAsStateWithLifecycle()
-    val userPhone = userProfile?.phone ?: "N/A"
-    val userTelco = userProfile?.telco ?: "N/A"
-    val userPhotoUrl = userProfile?.photoUrl ?: AuthManager.getCurrentUserPhoto()
+    // Offline-first mode does not load or require an account profile.
+    val userPhone = "Local device"
+    val userTelco = "Cellular network"
+    val userPhotoUrl: String? = null
     var scanning by remember { mutableStateOf(false) }
     val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     val mapAlerts by viewModel.mapAlerts.collectAsStateWithLifecycle()
