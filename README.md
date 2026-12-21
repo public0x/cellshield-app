@@ -74,7 +74,7 @@ Install on a connected device with:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-GitHub Actions runs the unit-test and debug-build tasks on pushes and pull requests targeting `main` or `feature/offline-first-no-auth`.
+GitHub Actions runs unit tests and assembles debug and unsigned release APKs on pushes and pull requests targeting `main` or `feature/offline-first-no-auth`.
 
 ## Project structure
 
