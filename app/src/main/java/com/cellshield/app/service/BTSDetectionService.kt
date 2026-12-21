@@ -32,7 +32,7 @@ class BTSDetectionService : Service() {
         const val ACTION_START = "ACTION_START"
         const val ACTION_STOP = "ACTION_STOP"
 
-        private const val SCAN_INTERVAL_MS = 3000L // 3 seconds
+        private const val SCAN_INTERVAL_MS = 10_000L // Avoid aggressive polling and reduce battery/API pressure
 
         // Service state
         @Volatile
@@ -103,7 +103,6 @@ class BTSDetectionService : Service() {
             return
         }
 
-        isServiceRunning = true
         detectionCount = 0
         threatCount = 0
         anomalyScanCount = 0
@@ -122,6 +121,11 @@ class BTSDetectionService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, createForegroundNotification())
         }
+
+        // Mark active only after foreground promotion succeeds. If Android
+        // rejects the foreground transition, the service must not report itself
+        // as scanning when no scan loop was started.
+        isServiceRunning = true
 
         // Record the beginning of this local scanning session.
         serviceScope.launch(Dispatchers.IO) {
