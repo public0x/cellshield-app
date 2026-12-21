@@ -287,17 +287,19 @@ private fun MonitoringCard(
     onStop: () -> Unit
 ) {
     val hasError = result?.errorMessage != null
+    val hasNoUsableCells = result != null && result.cellCount == 0
     val risk = result?.riskLevel?.coerceIn(0, 2) ?: 0
     val indicatorColor = when {
         hasError -> MaterialTheme.colorScheme.error
         risk > 0 -> Color(0xFFC59A57)
-        isScanning -> MaterialTheme.colorScheme.primary
+        isScanning && !hasNoUsableCells -> MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val headline = when {
         hasError -> "Observation unavailable"
         !isScanning -> "Monitoring paused"
         result == null -> "Collecting observations"
+        hasNoUsableCells -> "Insufficient cell data"
         risk == 0 -> "No weak indicators observed"
         risk == 1 -> "Weak indicator observed"
         else -> "Multiple weak indicators observed"
@@ -306,7 +308,9 @@ private fun MonitoringCard(
         hasError -> result?.errorMessage ?: "Android did not return cellular data."
         !isScanning -> "Start monitoring to collect on-device cellular observations."
         result == null -> "Waiting for the first cellular observation."
-        risk == 0 -> "The latest available observations did not trigger the current weak-indicator rules."
+        hasNoUsableCells -> result.detectionReasons.firstOrNull()
+            ?: "Android did not expose a usable cell identity. This assessment is inconclusive."
+        risk == 0 -> "The latest usable observations did not trigger the current weak-indicator rules."
         else -> result.detectionReasons.firstOrNull()
             ?: "One or more weak network indicators were observed. Further validation is required."
     }
@@ -360,7 +364,7 @@ private fun MonitoringCard(
                     )
                 }
             }
-            if (result != null && !hasError) {
+            if (result != null && !hasError && !hasNoUsableCells) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "Indicator score",
