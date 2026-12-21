@@ -498,7 +498,7 @@ private fun NetworkScreen(
             item {
                 EmptyState(
                     title = "Observation unavailable",
-                    body = result.errorMessage ?: "Android did not return cellular information."
+                    body = result?.errorMessage ?: "Android did not return cellular information."
                 )
             }
         } else if (result?.cellDetails.isNullOrEmpty()) {
