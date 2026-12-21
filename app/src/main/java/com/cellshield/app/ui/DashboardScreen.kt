@@ -815,6 +815,14 @@ private fun SettingsPanel(
                 }
             )
         }
+        item {
+            NoteCard(
+                title = "Research limitation",
+                body = "Android's public telephony APIs expose only a partial view of cellular networks. Device and carrier behaviour varies. Real detection-performance claims require controlled tests with independently verified ground truth."
+            )
+        }
+    }
+
     if (showClearHistoryConfirmation) {
         AlertDialog(
             onDismissRequest = { showClearHistoryConfirmation = false },
@@ -830,13 +838,6 @@ private fun SettingsPanel(
                 TextButton(onClick = { showClearHistoryConfirmation = false }) { Text("Cancel") }
             }
         )
-    }
-        item {
-            NoteCard(
-                title = "Research limitation",
-                body = "Android's public telephony APIs expose only a partial view of cellular networks. Device and carrier behaviour varies. Real detection-performance claims require controlled tests with independently verified ground truth."
-            )
-        }
     }
 }
 
